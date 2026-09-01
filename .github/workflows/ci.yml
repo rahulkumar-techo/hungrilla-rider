@@ -1,0 +1,46 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Typecheck, Lint & Build
+    runs-on: ubuntu-latest
+
+    env:
+      EXPO_PUBLIC_API_URL: https://api.hungrilla.com/api
+      EXPO_SOCKET_URL: wss://api.hungrilla.com
+      EAS_SKIP_AUTO_FINGERPRINT: "1"
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: ⚙️ Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: 📦 Install dependencies
+        run: npm ci
+
+      - name: 🔍 TypeScript Check
+        run: npm run typecheck
+
+      - name: 🧹 ESLint Check
+        run: npx expo lint -- --ignore-pattern .expo
+
+      - name: 🩺 Expo Doctor Check
+        run: npx expo-doctor
+
+      - name: 🏗️ Export Android Bundle (Hermes)
+        run: npx expo export --platform android

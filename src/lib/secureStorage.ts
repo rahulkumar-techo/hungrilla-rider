@@ -1,0 +1,36 @@
+import * as SecureStore from 'expo-secure-store';
+import type { AuthTokens } from '@/types/auth.types';
+
+const TOKEN_KEY = 'authTokens';
+
+export const secureStorage = {
+  async setTokens(tokens: AuthTokens): Promise<void> {
+    await SecureStore.setItemAsync(TOKEN_KEY, JSON.stringify(tokens));
+  },
+
+  async getTokens(): Promise<AuthTokens | null> {
+    const raw = await SecureStore.getItemAsync(TOKEN_KEY);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as AuthTokens;
+    } catch {
+      return null;
+    }
+  },
+
+  async removeTokens(): Promise<void> {
+    await SecureStore.deleteItemAsync(TOKEN_KEY);
+  },
+
+  async setItem(key: string, value: string): Promise<void> {
+    await SecureStore.setItemAsync(key, value);
+  },
+
+  async getItem(key: string): Promise<string | null> {
+    return SecureStore.getItemAsync(key);
+  },
+
+  async removeItem(key: string): Promise<void> {
+    await SecureStore.deleteItemAsync(key);
+  },
+};
