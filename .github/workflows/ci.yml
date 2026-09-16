@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      EXPO_PUBLIC_API_URL: https://api.hungrilla.com/api
-      EXPO_SOCKET_URL: wss://api.hungrilla.com
+      EXPO_PUBLIC_API_URL: https://hungrilla.com/api
+      EXPO_SOCKET_URL: wss://hungrilla.com
       EAS_SKIP_AUTO_FINGERPRINT: "1"
 
     steps:
