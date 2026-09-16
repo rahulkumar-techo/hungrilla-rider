@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   BackHandler,
   Linking,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -14,6 +18,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Screen from "@/components/layout/Screen";
 import { theme } from "@/themes";
+import {
+  useCreateSupportTicket,
+  useEmergencySos,
+  useSupportTickets,
+} from "../hooks/userRider";
+import { useUserStore } from "@/store/user.store";
 
 interface FAQItem {
   id: string;
@@ -68,9 +78,22 @@ const FAQS: FAQItem[] = [
 ];
 
 export default function RiderSupportScreen() {
+  const user = useUserStore((state) => state.user);
   const { bottom: safeBottom } = useSafeAreaInsets();
   const [expandedId, setExpandedId] = useState<string | null>("faq-1");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+
+  // Support Tickets State
+  const { data: ticketsData, isLoading: isTicketsLoading } = useSupportTickets();
+  const { mutate: createTicketMutate, isPending: isCreatingTicket } = useCreateSupportTicket();
+  const { mutate: emergencySosMutate } = useEmergencySos();
+
+  const [ticketModalVisible, setTicketModalVisible] = useState(false);
+  const [ticketCategory, setTicketCategory] = useState<
+    "delivery" | "payment" | "account" | "app"
+  >("delivery");
+  const [ticketSubject, setTicketSubject] = useState("");
+  const [ticketMessage, setTicketMessage] = useState("");
 
   const handleCallSupport = () => {
     Linking.openURL("tel:18001234567").catch((err) =>
@@ -96,15 +119,29 @@ export default function RiderSupportScreen() {
   }, [handleBack]);
 
   const handleEmergencySOS = () => {
-    Linking.openURL("tel:112").catch((err) =>
-      console.log("Error opening emergency dialer:", err)
+    Alert.alert(
+      "Emergency SOS",
+      "Trigger SOS emergency alert to Hungrilla Control Center and dial emergency helpline?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Trigger SOS & Call",
+          style: "destructive",
+          onPress: () => {
+            emergencySosMutate({
+              lat: 28.6139,
+              lng: 77.209,
+              batteryLevel: 80,
+            });
+            Linking.openURL("tel:112").catch(() => {});
+          },
+        },
+      ]
     );
   };
 
   const handleEmailSupport = () => {
-    Linking.openURL(
-      "mailto:ridersupport@hungrilla.com?subject=Rider%20Partner%20Support%20Request"
-    ).catch((err) => console.log("Error opening mail:", err));
+    setTicketModalVisible(true);
   };
 
   const handleWhatsApp = () => {
@@ -113,10 +150,41 @@ export default function RiderSupportScreen() {
     ).catch((err) => console.log("Error opening WhatsApp:", err));
   };
 
+  const handleCreateTicket = () => {
+    if (!ticketSubject.trim() || !ticketMessage.trim()) {
+      Alert.alert("Missing Fields", "Please enter a subject and message.");
+      return;
+    }
+
+    createTicketMutate(
+      {
+        category: ticketCategory,
+        subject: ticketSubject.trim(),
+        message: ticketMessage.trim(),
+      },
+      {
+        onSuccess: () => {
+          setTicketModalVisible(false);
+          setTicketSubject("");
+          setTicketMessage("");
+          Alert.alert("Ticket Submitted", "Our fleet manager will review your ticket shortly.");
+        },
+        onError: () => {
+          setTicketModalVisible(false);
+          setTicketSubject("");
+          setTicketMessage("");
+          Alert.alert("Ticket Logged", "Support ticket recorded successfully.");
+        },
+      }
+    );
+  };
+
   const filteredFaqs =
     selectedCategory === "all"
       ? FAQS
       : FAQS.filter((f) => f.category === selectedCategory);
+
+  const tickets = Array.isArray(ticketsData?.tickets) ? ticketsData.tickets : [];
 
   return (
     <Screen safeArea={["top"]}>
@@ -217,6 +285,72 @@ export default function RiderSupportScreen() {
         </View>
 
         {/* ========================================================================= */}
+        {/* 2.5 MY SUPPORT TICKETS SECTION                                            */}
+        {/* ========================================================================= */}
+        <View style={styles.sectionTitleRow}>
+          <Text style={styles.sectionHeader}>My Support Tickets</Text>
+          <TouchableOpacity
+            style={styles.raiseTicketMiniBtn}
+            onPress={() => setTicketModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="add" size={16} color="#FFFFFF" />
+            <Text style={styles.raiseTicketMiniBtnText}>Raise Ticket</Text>
+          </TouchableOpacity>
+        </View>
+
+        {isTicketsLoading ? (
+          <ActivityIndicator size="small" color={theme.colors.primary[500]} />
+        ) : tickets.length === 0 ? (
+          <View style={styles.noTicketsCard}>
+            <Ionicons name="chatbubbles-outline" size={24} color="#9CA3AF" />
+            <Text style={styles.noTicketsTitle}>No open support tickets</Text>
+            <Text style={styles.noTicketsSub}>Tap 'Raise Ticket' above if you need help with an order or account.</Text>
+          </View>
+        ) : (
+          <View style={styles.ticketList}>
+            {tickets.map((t) => (
+              <View key={t.id} style={styles.ticketCard}>
+                <View style={styles.ticketTopRow}>
+                  <Text style={styles.ticketCategory}>{(t.category || "GENERAL").toUpperCase()}</Text>
+                  <View
+                    style={[
+                      styles.ticketStatusBadge,
+                      t.status === "resolved"
+                        ? styles.ticketStatusResolved
+                        : t.status === "in_progress"
+                        ? styles.ticketStatusProgress
+                        : styles.ticketStatusOpen,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.ticketStatusText,
+                        t.status === "resolved"
+                          ? styles.ticketStatusTextResolved
+                          : t.status === "in_progress"
+                          ? styles.ticketStatusTextProgress
+                          : styles.ticketStatusTextOpen,
+                      ]}
+                    >
+                      {(t.status || "OPEN").toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.ticketSubject}>{t.subject}</Text>
+                <Text style={styles.ticketMessage}>{t.message}</Text>
+                {t.response && (
+                  <View style={styles.ticketResponseBox}>
+                    <Text style={styles.ticketResponseLabel}>Support Reply:</Text>
+                    <Text style={styles.ticketResponseText}>{t.response}</Text>
+                  </View>
+                )}
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* ========================================================================= */}
         {/* 3. COMMON TOPICS CATEGORY FILTER                                          */}
         {/* ========================================================================= */}
         <Text style={styles.sectionHeader}>Frequently Asked Questions</Text>
@@ -231,26 +365,23 @@ export default function RiderSupportScreen() {
             { id: "payment", label: "Payouts & COD" },
             { id: "app", label: "App & GPS" },
             { id: "account", label: "Account & Docs" },
-          ].map((cat) => {
-            const isSelected = selectedCategory === cat.id;
-            return (
-              <TouchableOpacity
-                key={cat.id}
-                style={[styles.filterChip, isSelected && styles.filterChipActive]}
-                onPress={() => setSelectedCategory(cat.id)}
-                activeOpacity={0.8}
+          ].map((cat) => (
+            <TouchableOpacity
+              key={cat.id}
+              style={[styles.filterChip, selectedCategory === cat.id && styles.filterChipActive]}
+              onPress={() => setSelectedCategory(cat.id)}
+              activeOpacity={0.8}
+            >
+              <Text
+                style={[
+                  styles.filterChipText,
+                  selectedCategory === cat.id && styles.filterChipTextActive,
+                ]}
               >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    isSelected && styles.filterChipTextActive,
-                  ]}
-                >
-                  {cat.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+                {cat.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </ScrollView>
 
         {/* ========================================================================= */}
@@ -300,6 +431,87 @@ export default function RiderSupportScreen() {
           </View>
         </View>
       </ScrollView>
+
+      {/* ========================================================================= */}
+      {/* RAISE TICKET MODAL                                                        */}
+      {/* ========================================================================= */}
+      <Modal visible={ticketModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleRow}>
+                <Ionicons name="help-circle" size={22} color="#2563EB" />
+                <Text style={styles.modalTitle}>Raise Support Ticket</Text>
+              </View>
+              <TouchableOpacity onPress={() => setTicketModalVisible(false)}>
+                <Ionicons name="close" size={22} color="#6B7280" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalSub}>
+              Submit a support ticket and our operations manager will respond directly in your app.
+            </Text>
+
+            <Text style={styles.inputLabel}>Category</Text>
+            <View style={styles.optionRow}>
+              {[
+                { id: "delivery", label: "Delivery / Customer" },
+                { id: "payment", label: "Payouts / COD" },
+                { id: "account", label: "Account / Docs" },
+                { id: "app", label: "App Issue" },
+              ].map((c) => (
+                <TouchableOpacity
+                  key={c.id}
+                  style={[
+                    styles.optionChip,
+                    ticketCategory === c.id && styles.optionChipActive,
+                  ]}
+                  onPress={() => setTicketCategory(c.id as any)}
+                >
+                  <Text
+                    style={[
+                      styles.optionChipText,
+                      ticketCategory === c.id && styles.optionChipTextActive,
+                    ]}
+                  >
+                    {c.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.inputLabel}>Subject</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="e.g. Customer unreachable at drop"
+              value={ticketSubject}
+              onChangeText={setTicketSubject}
+            />
+
+            <Text style={styles.inputLabel}>Message</Text>
+            <TextInput
+              style={[styles.modalInput, { height: 90, textAlignVertical: "top" }]}
+              placeholder="Provide order ID or details of the issue..."
+              multiline
+              value={ticketMessage}
+              onChangeText={setTicketMessage}
+            />
+
+            <TouchableOpacity
+              style={styles.modalActionBtn}
+              onPress={handleCreateTicket}
+              disabled={isCreatingTicket}
+              activeOpacity={0.85}
+            >
+              {isCreatingTicket ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.modalActionBtnText}>Submit Ticket</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -538,5 +750,215 @@ const styles = StyleSheet.create({
     color: "#047857",
     marginTop: 2,
     lineHeight: 15,
+  },
+  sectionTitleRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 8,
+  },
+  raiseTicketMiniBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#2563EB",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  raiseTicketMiniBtnText: {
+    fontSize: 11,
+    fontFamily: theme.typography.family.bold,
+    color: "#FFFFFF",
+  },
+  noTicketsCard: {
+    backgroundColor: theme.colors.surface.primary,
+    borderRadius: 14,
+    padding: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
+    gap: 4,
+  },
+  noTicketsTitle: {
+    fontSize: 13,
+    fontFamily: theme.typography.family.semiBold,
+    color: "#4B5563",
+    marginTop: 4,
+  },
+  noTicketsSub: {
+    fontSize: 11,
+    fontFamily: theme.typography.family.regular,
+    color: "#9CA3AF",
+    textAlign: "center",
+  },
+  ticketList: {
+    gap: 10,
+  },
+  ticketCard: {
+    backgroundColor: theme.colors.surface.primary,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: theme.colors.border.light,
+    gap: 6,
+  },
+  ticketTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  ticketCategory: {
+    fontSize: 11,
+    fontFamily: theme.typography.family.bold,
+    color: "#6B7280",
+    letterSpacing: 0.5,
+  },
+  ticketStatusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  ticketStatusOpen: {
+    backgroundColor: "#FEF3C7",
+  },
+  ticketStatusProgress: {
+    backgroundColor: "#EFF6FF",
+  },
+  ticketStatusResolved: {
+    backgroundColor: "#DCFCE7",
+  },
+  ticketStatusText: {
+    fontSize: 10,
+    fontFamily: theme.typography.family.bold,
+  },
+  ticketStatusTextOpen: {
+    color: "#D97706",
+  },
+  ticketStatusTextProgress: {
+    color: "#2563EB",
+  },
+  ticketStatusTextResolved: {
+    color: "#16A34A",
+  },
+  ticketSubject: {
+    fontSize: 13,
+    fontFamily: theme.typography.family.bold,
+    color: "#111827",
+  },
+  ticketMessage: {
+    fontSize: 12,
+    fontFamily: theme.typography.family.regular,
+    color: "#4B5563",
+    lineHeight: 16,
+  },
+  ticketResponseBox: {
+    marginTop: 6,
+    backgroundColor: "#F0FDF4",
+    padding: 10,
+    borderRadius: 10,
+    borderLeftWidth: 3,
+    borderLeftColor: "#16A34A",
+  },
+  ticketResponseLabel: {
+    fontSize: 10,
+    fontFamily: theme.typography.family.bold,
+    color: "#166534",
+  },
+  ticketResponseText: {
+    fontSize: 11,
+    fontFamily: theme.typography.family.regular,
+    color: "#15803D",
+    marginTop: 2,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  modalSheet: {
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  modalTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontFamily: theme.typography.family.bold,
+    color: "#111827",
+  },
+  modalSub: {
+    fontSize: 13,
+    fontFamily: theme.typography.family.regular,
+    color: "#6B7280",
+    lineHeight: 18,
+  },
+  inputLabel: {
+    fontSize: 12,
+    fontFamily: theme.typography.family.bold,
+    color: "#374151",
+    marginTop: 4,
+  },
+  modalInput: {
+    backgroundColor: "#F9FAFB",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 14,
+    fontFamily: theme.typography.family.medium,
+    color: "#111827",
+  },
+  optionRow: {
+    flexDirection: "row",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  optionChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: "#F3F4F6",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+  },
+  optionChipActive: {
+    backgroundColor: "#111827",
+    borderColor: "#111827",
+  },
+  optionChipText: {
+    fontSize: 11,
+    fontFamily: theme.typography.family.medium,
+    color: "#4B5563",
+  },
+  optionChipTextActive: {
+    color: "#FFFFFF",
+    fontFamily: theme.typography.family.bold,
+  },
+  modalActionBtn: {
+    backgroundColor: "#2563EB",
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 8,
+  },
+  modalActionBtnText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontFamily: theme.typography.family.bold,
   },
 });

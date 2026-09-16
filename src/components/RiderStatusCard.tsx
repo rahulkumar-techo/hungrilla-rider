@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet, Switch, Text, View } from "react-native";
+import { Platform, StyleSheet, Switch, Text, View } from "react-native";
 import { theme } from "@/themes";
 import LiveBlink from "./LiveBlink";
 
@@ -24,16 +24,18 @@ function RiderStatusCardComponent({
 }: RiderStatusCardProps) {
   return (
     <View style={styles.statusCard}>
-      <View>
-        <Text style={styles.greetingText}>Hi, {riderName} 👋</Text>
+      <View style={styles.greetingSection}>
+        <Text style={styles.greetingText} numberOfLines={1} ellipsizeMode="tail">
+          Hi, {riderName} 👋
+        </Text>
         <View style={styles.onlineStatusRow}>
           <LiveBlink
             live={isOnline}
-            label="You are online"
-            offlineLabel="You are offline"
+            label="Online"
+            offlineLabel="Offline"
             color="#10B981"
             offlineColor="#6B7280"
-            size={8}
+            size={7}
           />
         </View>
       </View>
@@ -53,6 +55,11 @@ function RiderStatusCardComponent({
           disabled={isToggling}
           trackColor={{ false: "#E5E7EB", true: "#10B981" }}
           thumbColor="#FFFFFF"
+          style={
+            Platform.OS === "android"
+              ? { transform: [{ scaleX: 0.82 }, { scaleY: 0.82 }], marginVertical: -4, marginRight: -2 }
+              : { transform: [{ scaleX: 0.78 }, { scaleY: 0.78 }], marginVertical: -4 }
+          }
         />
       </View>
     </View>
@@ -68,8 +75,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     backgroundColor: "#FFFFFF",
-    paddingHorizontal: 18,
-    paddingVertical: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderRadius: 18,
     borderWidth: 1,
     borderColor: "#F3F4F6",
@@ -78,9 +85,15 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.04,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
+    gap: 8,
+  },
+  greetingSection: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: "center",
   },
   greetingText: {
-    fontSize: 16,
+    fontSize: 15,
     fontFamily: theme.typography.family.bold,
     color: "#111827",
   },
@@ -88,22 +101,24 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    marginTop: 4,
+    marginTop: 3,
   },
   togglePill: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#F9FAFB",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 24,
+    paddingLeft: 8,
+    paddingRight: 4,
+    paddingVertical: 2,
+    borderRadius: 20,
     gap: 4,
     borderWidth: 1,
     borderColor: "#E5E7EB",
+    flexShrink: 0,
   },
   toggleLabel: {
     fontSize: 10,
     fontFamily: theme.typography.family.bold,
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
 });

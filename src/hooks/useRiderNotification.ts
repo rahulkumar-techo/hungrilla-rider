@@ -16,7 +16,11 @@ export const riderNotificationKeys = {
  * @param page Page index for pagination (default: 1)
  * @param limit Items per page (default: 100)
  */
-export const useRiderNotification = (page: number = 1, limit: number = 100) => {
+export const useRiderNotification = (
+  page: number = 1,
+  limit: number = 100,
+  options?: { enabled?: boolean }
+) => {
   const queryClient = useQueryClient();
 
   // Query to fetch paginated notifications
@@ -24,6 +28,7 @@ export const useRiderNotification = (page: number = 1, limit: number = 100) => {
     queryKey: riderNotificationKeys.list(page, limit),
     queryFn: () => driverApi.getNotifications({ page, limit }),
     staleTime: 30 * 1000,
+    enabled: options?.enabled ?? true,
   });
 
   // Mutation to mark a single notification as read

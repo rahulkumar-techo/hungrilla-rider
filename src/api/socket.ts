@@ -2,7 +2,11 @@ import { io, Socket } from "socket.io-client";
 
 let socket: Socket | null = null;
 
-const SOCKET_URL = process.env.EXPO_PUBLIC_API_URL?.replace("/api", "") || "https://api.hungrilla.com";
+const SOCKET_URL =
+  process.env.EXPO_PUBLIC_SOCKET_URL ||
+  process.env.EXPO_SOCKET_URL ||
+  process.env.EXPO_PUBLIC_API_URL?.replace(/\/api\/?$/, "") ||
+  "https://hungrilla.com";
 
 export function connectSocket(token: string): Socket {
   if (socket?.connected) {

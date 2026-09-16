@@ -18,6 +18,8 @@ import soundService from "@/services/sound.service";
 import BroadcastOrderCard from "@/components/BroadcastOrderCard";
 import { useSocketEvent } from "@/hooks/useSocket";
 import { api } from "@/api/client";
+import { screenTransition } from "@/lib/screenTransitions";
+import { enableScreens } from 'react-native-screens';
 
 // Keep native splash screen visible while bootstrapping
 void SplashScreen.preventAutoHideAsync();
@@ -45,6 +47,9 @@ type BroadcastPayload = {
 const VIBRATION_PATTERN = [500, 500];
 
 export default function RootLayout() {
+  //native performace Animations , screen transitions 
+  enableScreens(true); // Call this before the app renders
+
   const [customAnimDone, setCustomAnimDone] = useState<boolean>(false);
   const isHydrated = useUserStore((state) => state.isHydrated);
   const isAuthenticated = useUserStore((state) => state.isAuthenticated);
@@ -185,43 +190,13 @@ export default function RootLayout() {
             <SafeAreaProvider>
               <View style={{ flex: 1, backgroundColor: theme.colors.background.primary }}>
                 <StatusBar style="dark" />
-                <Stack
-                  screenOptions={{
-                    animation: "slide_from_right",
-                    animationDuration: 220,
-                    freezeOnBlur: true,
-                    headerShown: false,
-                    contentStyle: { backgroundColor: theme.colors.background.primary },
-                  }}
-                >
+                <Stack screenOptions={screenTransition}>
                   <Stack.Screen name="index" />
                   <Stack.Screen name="(auth)" />
                   <Stack.Screen name="(tabs)" />
-                  <Stack.Screen
-                    name="support"
-                    options={{
-                      animation: "slide_from_right",
-                      gestureEnabled: true,
-                      gestureDirection: "horizontal",
-                    }}
-                  />
-                  <Stack.Screen
-                    name="notifications"
-                    options={{
-                      animation: "slide_from_right",
-                      gestureEnabled: true,
-                      gestureDirection: "horizontal",
-                    }}
-                  />
-                  <Stack.Screen
-                    name="activeOrderDetails"
-                    options={{
-                      animation: "slide_from_right",
-                      presentation: "card",
-                      gestureEnabled: true,
-                      gestureDirection: "vertical",
-                    }}
-                  />
+                  <Stack.Screen name="support" />
+                  <Stack.Screen name="notifications" />
+                  <Stack.Screen name="activeOrderDetails" />
                 </Stack>
 
                 <Modal

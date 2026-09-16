@@ -1,11 +1,37 @@
 import { api } from "./client";
 import {
+    BroadcastOffersResponse,
+    CashDepositPayload,
+    CashDepositsResponse,
+    ClockInPayload,
+    ClockInResponse,
+    ClockOutPayload,
+    ClockOutResponse,
+    CreateSupportTicketPayload,
+    CreateSupportTicketResponse,
     DeliveredItemsParams,
     DeliveredItemsResponse,
     DeliveredOrder,
     DeliveryOrderStatus,
+    EmergencySosPayload,
+    EmergencySosResponse,
+    GeofenceArrivalPayload,
+    GeofenceArrivalResponse,
+    IncidentReportPayload,
+    IncidentReportResponse,
+    PauseBreakPayload,
+    PauseBreakResponse,
+    RegisterPushTokenPayload,
+    RegisterPushTokenResponse,
+    RejectBroadcastPayload,
+    RejectBroadcastResponse,
     RiderEarningsResponse,
+    RiderGoalResponse,
     RiderNotificationsResponse,
+    RiderPayoutsResponse,
+    ShareLocationResponse,
+    SubmitCashDepositResponse,
+    SupportTicketsResponse,
 } from "./rider-api.type";
 import { OrderResponseRequestOtp } from "../types";
 
@@ -36,6 +62,7 @@ export interface UpdateRiderProfileResponse {
     success: boolean;
 }
 
+
 export const driverApi = {
     /**
      * @route   GET /delivery/earnings
@@ -44,6 +71,17 @@ export const driverApi = {
      */
     async getEarnings(): Promise<RiderEarningsResponse> {
         const response = await api.get<RiderEarningsResponse>("/delivery/earnings");
+        console.log("RIDER_EARNINGS===========>", JSON.stringify(response.data, null, 2));
+        return response.data;
+    },
+    /**
+     * @route   GET /delivery/goals/today
+     * @desc    Fetch current rider's goals target
+     * @access  Private (Rider)
+     */
+    async getRiderGoal(): Promise<RiderGoalResponse> {
+        const response = await api.get<RiderGoalResponse>("/delivery/goals/today");
+        console.log("RIDER_GOALS===========>", JSON.stringify(response.data,null,2));
         return response.data;
     },
 
@@ -271,6 +309,204 @@ export const driverApi = {
     ): Promise<{ success: boolean; order?: DeliveredOrder }> {
         const response = await api.post<{ success: boolean; order?: DeliveredOrder }>(
             `/orders/${orderId}/accept-broadcast`
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   POST /orders/:orderId/reject-broadcast
+     * @desc    Rejects/skips a live broadcast delivery offer to re-route to next rider.
+     * @access  Private (Rider)
+     */
+    async rejectBroadcast(
+        orderId: string,
+        payload?: RejectBroadcastPayload
+    ): Promise<RejectBroadcastResponse> {
+        const response = await api.post<RejectBroadcastResponse>(
+            `/orders/${orderId}/reject-broadcast`,
+            payload ?? {}
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   GET /orders/broadcasts
+     * @desc    REST fallback polling for nearby broadcast delivery offers.
+     * @access  Private (Rider)
+     */
+    async getBroadcasts(): Promise<BroadcastOffersResponse> {
+        const response = await api.get<BroadcastOffersResponse>("/orders/broadcasts");
+        return response.data;
+    },
+
+    /**
+     * @route   GET /delivery/payouts
+     * @desc    Fetch bank settlements and payout history for rider.
+     * @access  Private (Rider)
+     */
+    async getPayouts(): Promise<RiderPayoutsResponse> {
+        const response = await api.get<RiderPayoutsResponse>("/delivery/payouts");
+        return response.data;
+    },
+
+    /**
+     * @route   GET /delivery/cash-deposits
+     * @desc    Fetch cash handover / COD deposit history.
+     * @access  Private (Rider)
+     */
+    async getCashDeposits(): Promise<CashDepositsResponse> {
+        const response = await api.get<CashDepositsResponse>("/delivery/cash-deposits");
+        return response.data;
+    },
+
+    /**
+     * @route   POST /delivery/cash-deposits
+     * @desc    Submit COD cash handover via UPI/cash drop and instantly reset limit.
+     * @access  Private (Rider)
+     */
+    async submitCashDeposit(
+        payload: CashDepositPayload
+    ): Promise<SubmitCashDepositResponse> {
+        const response = await api.post<SubmitCashDepositResponse>(
+            "/delivery/cash-deposits",
+            payload
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   POST /delivery/shifts/clock-in
+     * @desc    Start rider duty shift.
+     * @access  Private (Rider)
+     */
+    async clockIn(payload?: ClockInPayload): Promise<ClockInResponse> {
+        const response = await api.post<ClockInResponse>(
+            "/delivery/shifts/clock-in",
+            payload ?? {}
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   POST /delivery/shifts/clock-out
+     * @desc    End rider duty shift.
+     * @access  Private (Rider)
+     */
+    async clockOut(payload?: ClockOutPayload): Promise<ClockOutResponse> {
+        const response = await api.post<ClockOutResponse>(
+            "/delivery/shifts/clock-out",
+            payload ?? {}
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   POST /delivery/shifts/pause-break
+     * @desc    Pause rider duty for meal or rest break.
+     * @access  Private (Rider)
+     */
+    async pauseBreak(payload: PauseBreakPayload): Promise<PauseBreakResponse> {
+        const response = await api.post<PauseBreakResponse>(
+            "/delivery/shifts/pause-break",
+            payload
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   POST /delivery/share-location
+     * @desc    Generate temporary live tracking link for SMS/WhatsApp sharing.
+     * @access  Private (Rider)
+     */
+    async shareLocation(): Promise<ShareLocationResponse> {
+        const response = await api.post<ShareLocationResponse>(
+            "/delivery/share-location"
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   POST /delivery/emergency-sos
+     * @desc    Trigger emergency SOS broadcast with GPS coordinates and battery level.
+     * @access  Private (Rider)
+     */
+    async emergencySos(
+        payload: EmergencySosPayload
+    ): Promise<EmergencySosResponse> {
+        const response = await api.post<EmergencySosResponse>(
+            "/delivery/emergency-sos",
+            payload
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   POST /delivery/incident-report
+     * @desc    Submit accident or vehicle breakdown incident report.
+     * @access  Private (Rider)
+     */
+    async reportIncident(
+        payload: IncidentReportPayload
+    ): Promise<IncidentReportResponse> {
+        const response = await api.post<IncidentReportResponse>(
+            "/delivery/incident-report",
+            payload
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   POST /orders/:orderId/geofence-arrival
+     * @desc    Trigger automatic or manual arrival at restaurant pickup or customer doorstep.
+     * @access  Private (Rider)
+     */
+    async geofenceArrival(
+        orderId: string,
+        payload: GeofenceArrivalPayload
+    ): Promise<GeofenceArrivalResponse> {
+        const response = await api.post<GeofenceArrivalResponse>(
+            `/orders/${orderId}/geofence-arrival`,
+            payload
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   GET /support/tickets
+     * @desc    Fetch rider helpdesk support tickets.
+     * @access  Private (Rider)
+     */
+    async getSupportTickets(): Promise<SupportTicketsResponse> {
+        const response = await api.get<SupportTicketsResponse>("/support/tickets");
+        return response.data;
+    },
+
+    /**
+     * @route   POST /support/tickets
+     * @desc    Create a new support ticket.
+     * @access  Private (Rider)
+     */
+    async createSupportTicket(
+        payload: CreateSupportTicketPayload
+    ): Promise<CreateSupportTicketResponse> {
+        const response = await api.post<CreateSupportTicketResponse>(
+            "/support/tickets",
+            payload
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   POST /notifications/register-token
+     * @desc    Register Expo or FCM push notification token.
+     * @access  Private (Rider)
+     */
+    async registerPushToken(
+        payload: RegisterPushTokenPayload
+    ): Promise<RegisterPushTokenResponse> {
+        const response = await api.post<RegisterPushTokenResponse>(
+            "/notifications/register-token",
+            payload
         );
         return response.data;
     },

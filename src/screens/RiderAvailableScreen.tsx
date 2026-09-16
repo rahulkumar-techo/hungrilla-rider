@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useCallback, useMemo } from "react";
 import {
   FlatList,
+  RefreshControl,
   StyleSheet,
   Text,
   View,
@@ -15,6 +16,8 @@ import RiderHeader from "../components/RiderHeader";
 import BroadcastOrderCard from "../components/BroadcastOrderCard";
 import LiveBlink from "../components/LiveBlink";
 import { useRiderSocket } from "../hooks/useRiderSocket";
+import { useBroadcastOffersQuery, useRejectBroadcast } from "../hooks/userRider";
+import { RiderBroadcastPayload } from "@/utils/socketEvents";
 
 const TAB_BAR_HEIGHT = 64;
 
@@ -22,10 +25,10 @@ const TAB_BAR_HEIGHT = 64;
  * RiderAvailableScreen
  *
  * Real-time Available Offers Screen for Delivery Partners.
- * Subscribes to live `rider:broadcast` events via Socket.IO:
- * - Displays active order broadcast cards with 30s countdown progress
- * - Supports one-tap Accept (`POST /orders/:id/accept-broadcast`) or Dismiss
- * - Shows live radar waiting state when no offers are active
+ * - Subscribes to live `rider:broadcast` events via Socket.IO
+ * - Supports one-tap Accept (`POST /orders/:id/accept-broadcast`)
+ * - Supports one-tap Reject (`POST /orders/:id/reject-broadcast`)
+ * - REST fallback polling (`GET /orders/broadcasts`) via Pull-to-Refresh
  */
 export default function RiderAvailableScreen() {
   const user = useUserStore((state) => state.user);
@@ -34,11 +37,50 @@ export default function RiderAvailableScreen() {
   const bottomPadding = Math.max(safeBottom, 16) + TAB_BAR_HEIGHT + 24;
 
   const { broadcastOffers, acceptOffer, declineOffer } = useRiderSocket();
+  const { mutate: rejectBroadcastMutate } = useRejectBroadcast();
+
+  // REST polling fallback
+  const { data: restBroadcasts, refetch: refetchBroadcasts, isRefetching } = useBroadcastOffersQuery(isOnline);
+
+  // Combine Socket offers and REST fallback offers matching RiderBroadcastPayload
+  const allOffers: RiderBroadcastPayload[] = useMemo(() => {
+    if (broadcastOffers.length > 0) return broadcastOffers;
+    if (restBroadcasts?.broadcasts && Array.isArray(restBroadcasts.broadcasts)) {
+      return restBroadcasts.broadcasts.map((b) => {
+        const expTime = b.expiresAt ? new Date(b.expiresAt).getTime() : Date.now() + 30000;
+        return {
+          order: {
+            id: b.order.id,
+            orderStatus: b.order.orderStatus,
+            restaurantId: b.order.restaurantId,
+            deliveryAddress: b.order.deliveryAddress,
+            totalAmount: b.order.totalAmount,
+            riderFee: b.order.riderFee ?? b.estimatedEarnings ?? 45,
+            deliveryCharge: b.order.deliveryCharge,
+            paymentMethod: b.order.paymentMethod,
+            broadcastExpiresAt: expTime,
+            broadcastRadiusKm: b.distanceKm ?? 2,
+          },
+          expiresAt: expTime,
+          radiusKm: b.distanceKm ?? 2,
+        };
+      });
+    }
+    return [];
+  }, [broadcastOffers, restBroadcasts]);
+
+  const handleDecline = useCallback(
+    (orderId: string) => {
+      declineOffer(orderId);
+      rejectBroadcastMutate({ orderId, payload: { reason: "distance_too_far" } });
+    },
+    [declineOffer, rejectBroadcastMutate]
+  );
 
   return (
     <Screen safeArea={["top"]}>
       {/* Header */}
-      <RiderHeader title="Available Offers"  />
+      <RiderHeader title="Available Offers" />
 
       {/* Online Status Pill */}
       <View style={styles.statusPillContainer}>
@@ -53,12 +95,12 @@ export default function RiderAvailableScreen() {
           />
         </View>
         <Text style={styles.offersCountText}>
-          {broadcastOffers.length}{" "}
-          {broadcastOffers.length === 1 ? "Offer" : "Offers"} Active
+          {allOffers.length}{" "}
+          {allOffers.length === 1 ? "Offer" : "Offers"} Active
         </Text>
       </View>
 
-      {broadcastOffers.length === 0 ? (
+      {allOffers.length === 0 ? (
         // Empty / Waiting State
         <View style={styles.emptyContainer}>
           <View style={styles.radarCircleOuter}>
@@ -83,13 +125,13 @@ export default function RiderAvailableScreen() {
       ) : (
         // List of Broadcast Offer Cards
         <FlatList
-          data={broadcastOffers}
+          data={allOffers}
           keyExtractor={(item) => item.order.id}
           renderItem={({ item }) => (
             <BroadcastOrderCard
               data={item}
               onAccept={acceptOffer}
-              onDecline={declineOffer}
+              onDecline={handleDecline}
             />
           )}
           contentContainerStyle={[
@@ -97,6 +139,13 @@ export default function RiderAvailableScreen() {
             { paddingBottom: bottomPadding },
           ]}
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetchBroadcasts}
+              colors={[theme.colors.primary[500]]}
+            />
+          }
         />
       )}
     </Screen>
