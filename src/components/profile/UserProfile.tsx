@@ -1,3 +1,4 @@
+import React, { useEffect, useState } from "react";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { Image, StyleSheet, Text, View, TouchableOpacity } from "react-native";
 
@@ -14,24 +15,27 @@ interface UserProfileProps {
 
 export default function UserProfile({
     name,
-    // email,
     avatar,
     username,
     onEditPress,
 }: UserProfileProps) {
-    // console.log(name,
-    // email,
-    // avatar)
+    const [imgError, setImgError] = React.useState(false);
+
+    React.useEffect(() => {
+        setImgError(false);
+    }, [avatar]);
+
+    const imageUri = !imgError && avatar && avatar.trim().length > 5
+        ? avatar
+        : "https://cdn-icons-png.flaticon.com/512/6858/6858504.png";
+
     return (
         <View style={styles.container}>
             <View style={styles.avatarWrapper}>
                 <Image
-                    source={{
-                        uri:
-                            avatar ??
-                            "https://cdn-icons-png.flaticon.com/512/6858/6858504.png",
-                    }}
+                    source={{ uri: imageUri }}
                     style={styles.avatar}
+                    onError={() => setImgError(true)}
                 />
 
                 <TouchableOpacity

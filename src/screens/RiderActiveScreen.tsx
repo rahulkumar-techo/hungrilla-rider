@@ -20,6 +20,7 @@ import { DeliveredOrder } from "../api/rider-api.type";
 import ActiveOrderCard from "../components/ActiveOrderCard";
 import RiderHeader from "../components/RiderHeader";
 import { useDeliveredItems } from "../hooks/userRider";
+import { useQueryClient } from "@tanstack/react-query";
 
 
 const TAB_BAR_HEIGHT = 64;
@@ -124,16 +125,18 @@ export default function RiderActiveScreen() {
     }
   }, [refetch]);
 
-  // Redirect to activeOrderDetails screen on card tap
+  const queryClient = useQueryClient();
+
+  // Redirect to activeOrderDetails screen on card tap with instant cached data
   const handleOrderPress = useCallback((order: DeliveredOrder) => {
+    queryClient.setQueryData(["activeOrderDetails", order.id], { order });
     router.push({
       pathname: "/activeOrderDetails",
       params: {
         orderId: order.id,
-        orderData: JSON.stringify(order),
       },
     });
-  }, []);
+  }, [queryClient]);
 
   const getEmptyStateDetails = () => {
     if (selectedFilter === "cancelled") {

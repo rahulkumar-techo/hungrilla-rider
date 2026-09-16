@@ -8,6 +8,8 @@ import {
 } from "@/api/driver.api";
 import { earningsKeys } from "./useRiderEarningsQuery";
 
+import { useUserStore } from "@/store/user.store";
+
 /**
  * Update rider baseline GPS location
  */
@@ -38,8 +40,22 @@ export const useUpdateRiderProfile = () => {
     { id: string; payload: UpdateRiderProfilePayload }
   >({
     mutationFn: ({ id, payload }) => driverApi.updateRiderProfile(id, payload),
-    onSuccess: () => {
+    onSuccess: (data, variables) => {
+      // Sync local Zustand user store
+      const updates: any = { ...variables.payload };
+      if (variables.payload.profileImage) {
+        updates.avatarUrl = variables.payload.profileImage;
+        updates.avatar = variables.payload.profileImage;
+        updates.profileImage = variables.payload.profileImage;
+      }
+      if (data?.user) {
+        Object.assign(updates, data.user);
+      }
+      useUserStore.getState().updateUser(updates);
+
       queryClient.invalidateQueries({ queryKey: earningsKeys.all });
+      queryClient.invalidateQueries({ queryKey: ["user", "me"] });
+      queryClient.invalidateQueries({ queryKey: ["auth", "profile"] });
     },
   });
 };

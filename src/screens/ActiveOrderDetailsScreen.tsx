@@ -16,6 +16,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 
 import Screen from "@/components/layout/Screen";
+import ScreenPlaceholder from "@/components/layout/ScreenPlaceholder";
+import { useTransitionLock } from "@/hooks/native-performace/useTransitionLock";
 import { theme } from "@/themes";
 import soundService from "@/services/sound.service";
 import { DeliveredOrder } from "@/api/rider-api.type";
@@ -45,6 +47,9 @@ import {
  * - Delivery Handover: Customer OTP verification & strict Cash-on-Delivery (COD) payment gating.
  */
 export default function ActiveOrderDetailsScreen() {
+  // ⚡ Hold heavy UI rendering during the 180ms native screen transition window
+  const isTransitionComplete = useTransitionLock({ animationDuration: 180 });
+
   // Safe area insets for dynamic top/bottom padding
   const { top: safeTop, bottom: safeBottom } = useSafeAreaInsets();
   const bottomPadding = Math.max(safeBottom, 16) + 24;
@@ -54,7 +59,7 @@ export default function ActiveOrderDetailsScreen() {
   // ---------------------------------------------------------------------------
   const params = useLocalSearchParams<{ orderId?: string; orderData?: string }>();
   
-  // Parse preloaded order payload from route params for instant optimistic rendering
+  // Parse preloaded order payload from route params for instant optimistic rendering if available
   const initialOrder: DeliveredOrder | null = useMemo(() => {
     if (params.orderData) {
       try {
@@ -110,7 +115,7 @@ export default function ActiveOrderDetailsScreen() {
   const { data: queryData, isLoading: isQueryLoading } = useQuery({
     queryKey: ["activeOrderDetails", orderId],
     queryFn: () => driverApi.getOrderDetails(orderId),
-    enabled: !!orderId,
+    enabled: !!orderId && isTransitionComplete,
     initialData: initialOrder ? { order: initialOrder } : undefined,
     staleTime: 30 * 1000,
   });
@@ -140,9 +145,15 @@ export default function ActiveOrderDetailsScreen() {
   } = useActiveOrderFlow({ orderId, order, showToast });
 
   // ---------------------------------------------------------------------------
-  // 5. Hardware Back Button & Navigation Handlers
+  // 5. Hardware Back Button & Navigation Handlers (Smooth Native Pop)
   // ---------------------------------------------------------------------------
-  const handleBack = useCallback(() => router.replace("/(tabs)/active"), []);
+  const handleBack = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)/active");
+    }
+  }, []);
 
   useEffect(() => {
     const onBackPress = () => {
@@ -153,8 +164,13 @@ export default function ActiveOrderDetailsScreen() {
     return () => sub.remove();
   }, [handleBack]);
 
+  // ⚡ 6. Transition Lock Guard: Show instant placeholder during slide animation
+  if (!isTransitionComplete) {
+    return <ScreenPlaceholder />;
+  }
+
   // ---------------------------------------------------------------------------
-  // 6. Loading & Error Placeholder States
+  // 7. Loading & Error Placeholder States
   // ---------------------------------------------------------------------------
   if (!effectiveOrder && isQueryLoading) {
     return (
@@ -187,7 +203,7 @@ export default function ActiveOrderDetailsScreen() {
   const riderEarning = effectiveOrder.riderFee ?? effectiveOrder.deliveryCharge ?? 80;
 
   // ---------------------------------------------------------------------------
-  // 7. Main Screen Layout & Subcomponent Assembly
+  // 8. Main Screen Layout & Subcomponent Assembly
   // ---------------------------------------------------------------------------
   return (
     <Screen safeArea={["top"]}>

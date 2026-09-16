@@ -23,6 +23,8 @@ export interface User {
   currentLocation?: CurrentLocation;
   isOnline?: boolean;
   avatarUrl?: string;
+  avatar?: string;
+  profileImage?: string;
   kycStatus?: string;
   kycNotes?: string | null;
   vehicleType?: string | null;

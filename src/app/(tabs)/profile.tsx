@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Screen from "@/components/layout/Screen";
 import UserProfile from "@/components/profile/UserProfile";
+import EditProfileModal from "@/components/profile/EditProfileModal";
 import { useUserStore } from "@/store/user.store";
 import { useLogout } from "@/hooks/useAuthQuery";
 import { theme } from "@/themes";
@@ -21,6 +22,7 @@ const TAB_BAR_HEIGHT = 64;
 
 export default function RiderProfileScreen() {
   const user = useUserStore((state) => state.user);
+  const [editModalVisible, setEditModalVisible] = React.useState(false);
   const logoutMutation = useLogout();
   const { bottom: safeBottom } = useSafeAreaInsets();
   const bottomPadding = Math.max(safeBottom, 16) + TAB_BAR_HEIGHT + 24;
@@ -34,6 +36,8 @@ export default function RiderProfileScreen() {
     }
   }, [logoutMutation]);
 
+  const avatarUrl = user?.profileImage || user?.avatar || user?.avatarUrl;
+
   return (
     <Screen safeArea={["top"]}>
       <ScrollView
@@ -43,6 +47,8 @@ export default function RiderProfileScreen() {
         <UserProfile
           name={user?.name || "Rider Partner"}
           username={user?.phone || "Delivery Executive"}
+          avatar={avatarUrl}
+          onEditPress={() => setEditModalVisible(true)}
         />
 
         {/* Rider Status Badge */}
@@ -94,6 +100,18 @@ export default function RiderProfileScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      {/* Edit Profile Modal */}
+      {user && (
+        <EditProfileModal
+          visible={editModalVisible}
+          onClose={() => setEditModalVisible(false)}
+          userId={user.id || (user as any)._id}
+          initialName={user.name || ""}
+          initialPhone={user.phone || ""}
+          initialProfileImage={avatarUrl || ""}
+        />
+      )}
     </Screen>
   );
 }

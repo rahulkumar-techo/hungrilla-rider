@@ -60,6 +60,8 @@ export interface UpdateRiderProfilePayload {
 
 export interface UpdateRiderProfileResponse {
     success: boolean;
+    user?: any;
+    message?: string;
 }
 
 
