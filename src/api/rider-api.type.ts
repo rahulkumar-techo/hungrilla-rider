@@ -541,7 +541,9 @@ export interface CreateSupportTicketResponse {
 // ---- Push Notifications ----
 export interface RegisterPushTokenPayload {
   token: string;
-  platform: "ios" | "android" | string;
+  deviceType?: "android" | "ios" | "web" | string;
+  platform?: "ios" | "android" | string;
+  appVersion?: string;
 }
 
 export interface RegisterPushTokenResponse {

@@ -15,6 +15,7 @@ import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 
 import { theme } from "@/themes";
 import soundService from "@/services/sound.service";
+import pushNotificationService from "@/services/push-notification.service";
 import BroadcastOrderCard from "@/components/BroadcastOrderCard";
 import { useSocketEvent } from "@/hooks/useSocket";
 import { api } from "@/api/client";
@@ -69,7 +70,21 @@ export default function RootLayout() {
 
   useEffect(() => {
     soundService.load().catch((e) => console.warn("SoundService load failed:", e));
+    pushNotificationService.initialize().catch((e) => console.warn("PushNotification initialize failed:", e));
+
+    return () => {
+      pushNotificationService.cleanup();
+    };
   }, []);
+
+  // Register push notifications token when rider is authenticated
+  useEffect(() => {
+    if (isAuthenticated) {
+      pushNotificationService.registerForPushNotifications().catch((e) =>
+        console.warn("Register push token failed:", e)
+      );
+    }
+  }, [isAuthenticated]);
 
   const appReady = isHydrated;
 

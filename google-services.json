@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "535299306487",
+    "project_id": "hungrilla-rider",
+    "storage_bucket": "hungrilla-rider.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:535299306487:android:7516c0e7af5b7f7713f4f2",
+        "android_client_info": {
+          "package_name": "com.bnintelhub.hungrillarider"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBbVgqcbbTWJzSG0R8XpkW2gaTUp7-c9-8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
