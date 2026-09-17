@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { Alert, Linking, Share } from "react-native";
+import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { DeliveredOrder } from "@/api/rider-api.type";
 import {
@@ -36,11 +37,10 @@ export function useActiveOrderFlow({
   const shareLocationMutation = useShareLocation();
   const emergencySosMutation = useEmergencySos();
   const reportIncidentMutation = useReportIncident();
-  const { emitLocation } = useRiderSocket({ activeOrderId: orderId });
-
   const effectivePaymentStatus =
     order?.paymentStatus || (order?.paymentMethod?.toLowerCase() === "cod" ? "pending" : "paid");
 
+  // Effective order state
   const effectiveOrder: DeliveredOrder | null = useMemo(() => {
     if (!order) return null;
     return {
@@ -130,21 +130,23 @@ export function useActiveOrderFlow({
     if (phoneNumber) Linking.openURL(`tel:${phoneNumber}`).catch(() => {});
   }, []);
 
-  // Google Maps navigation
+  // In-App & External Map Navigation
   const handleNavigate = useCallback(() => {
     if (!effectiveOrder) return;
-    const lat = effectiveOrder.customerLocation?.lat ?? 23.35533;
-    const lng = effectiveOrder.customerLocation?.lng ?? 85.35984;
-    const pLat = effectiveOrder.partnerCurrentLocation?.lat ?? 23.44244;
-    const pLng = effectiveOrder.partnerCurrentLocation?.lng ?? 85.426369;
+    const isPickup =
+      effectiveOrder.orderStatus === "accepted" ||
+      effectiveOrder.orderStatus === "preparing" ||
+      effectiveOrder.orderStatus === "ready";
 
-    emitLocation(effectiveOrder.id, pLat, pLng);
-    updateLocationMutation.mutate({
-      orderId: effectiveOrder.id,
-      payload: { lat: pLat, lng: pLng, updatedAt: new Date().toISOString() },
+    router.push({
+      pathname: "/mapNavigation" as any,
+      params: {
+        orderId: effectiveOrder.id,
+        targetType: isPickup ? "pickup" : "dropoff",
+        orderData: JSON.stringify(effectiveOrder),
+      },
     });
-    Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`).catch(() => {});
-  }, [effectiveOrder, emitLocation, updateLocationMutation]);
+  }, [effectiveOrder]);
 
   // Out for delivery
   const handleMarkOutForDelivery = useCallback(async () => {

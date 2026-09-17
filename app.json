@@ -8,11 +8,19 @@
     "scheme": "hungrillarider",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo-icons/icon.png"
+      "icon": "./assets/expo-icons/icon.png",
+      "config": {
+        "googleMapsApiKey": "AIzaSyB_C2Sc3ez61ZcbdKYrFYH6Yyax8pbyXNY"
+      }
     },
     "android": {
       "package": "com.bnintelhub.hungrillarider",
       "googleServicesFile": "./google-services.json",
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyB_C2Sc3ez61ZcbdKYrFYH6Yyax8pbyXNY"
+        }
+      },
       "adaptiveIcon": {
         "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/expo-icons/adaptive-icon.png"

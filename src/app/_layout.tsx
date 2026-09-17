@@ -212,6 +212,7 @@ export default function RootLayout() {
                   <Stack.Screen name="support" />
                   <Stack.Screen name="notifications" />
                   <Stack.Screen name="activeOrderDetails" />
+                  <Stack.Screen name="mapNavigation" />
                 </Stack>
 
                 <Modal
