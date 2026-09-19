@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useSocket } from "@/hooks/useSocket";
 import { useUserStore } from "@/store/user.store";
+import { useBroadcastStore } from "@/store/broadcast.store";
 import { driverApi } from "../api/driver.api";
 import soundService from "@/services/sound.service";
 import {
@@ -61,9 +62,15 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
       const orderId = payload.order?.id;
       if (!orderId) return;
 
+      // Ignore if this offer was already declined by the rider
+      if (useBroadcastStore.getState().isDeclined(orderId)) return;
+
+      // Invalidate broadcasts query cache
+      queryClient.invalidateQueries({ queryKey: ["broadcasts"] });
+
       setBroadcastOffers((prev) => {
         // Avoid duplicate entries
-        const existingIndex = prev.findIndex((o) => o.order.id === orderId);
+        const existingIndex = prev.findIndex((o) => (o?.order?.id || (o as any)?.id) === orderId);
         if (existingIndex >= 0) {
           const updated = [...prev];
           updated[existingIndex] = payload;
@@ -74,7 +81,7 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
 
       onOfferReceived?.(payload);
     },
-    [onOfferReceived]
+    [onOfferReceived, queryClient]
   );
 
   // ---------------------------------------------------------------------------
@@ -84,8 +91,9 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
     (payload: RiderAssignedPayload) => {
       const { orderId, partnerId } = payload;
 
-      // Always remove from available offers list
-      setBroadcastOffers((prev) => prev.filter((o) => o.order.id !== orderId));
+      // Always remove from available offers list & invalidate broadcast query
+      setBroadcastOffers((prev) => prev.filter((o) => (o?.order?.id || (o as any)?.id) !== orderId));
+      queryClient.invalidateQueries({ queryKey: ["broadcasts"] });
 
       if (user?.id && partnerId === user.id) {
         // Current rider accepted the offer
@@ -104,8 +112,9 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
   // 3. Handle `rider:expired` (30s Timeout Without Acceptance)
   // ---------------------------------------------------------------------------
   const handleExpired = useCallback((payload: RiderExpiredPayload) => {
-    setBroadcastOffers((prev) => prev.filter((o) => o.order.id !== payload.orderId));
-  }, []);
+    setBroadcastOffers((prev) => prev.filter((o) => (o?.order?.id || (o as any)?.id) !== payload.orderId));
+    queryClient.invalidateQueries({ queryKey: ["broadcasts"] });
+  }, [queryClient]);
 
   // ---------------------------------------------------------------------------
   // 4. Handle `order:updated` (Active Order Updates)
@@ -177,7 +186,7 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
         const res = await driverApi.acceptBroadcast(orderId);
 
         // Remove from available offers list
-        setBroadcastOffers((prev) => prev.filter((o) => o.order.id !== orderId));
+        setBroadcastOffers((prev) => prev.filter((o) => (o?.order?.id || (o as any)?.id) !== orderId));
 
         // Refresh queries
         queryClient.invalidateQueries({ queryKey: ["deliveryOrders"] });
@@ -207,7 +216,8 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
   );
 
   const declineOffer = useCallback((orderId: string) => {
-    setBroadcastOffers((prev) => prev.filter((o) => o.order.id !== orderId));
+    useBroadcastStore.getState().declineBroadcast(orderId);
+    setBroadcastOffers((prev) => prev.filter((o) => (o?.order?.id || (o as any)?.id) !== orderId));
   }, []);
 
   // ---------------------------------------------------------------------------

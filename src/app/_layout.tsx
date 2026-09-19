@@ -1,4 +1,4 @@
-import { Stack, router } from "expo-router";
+import { Stack, router, usePathname, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -21,9 +21,12 @@ import { useSocketEvent } from "@/hooks/useSocket";
 import { api } from "@/api/client";
 import { screenTransition } from "@/lib/screenTransitions";
 import { enableScreens } from 'react-native-screens';
+import { useBroadcastStore } from "@/store/broadcast.store";
 
 // Keep native splash screen visible while bootstrapping
 void SplashScreen.preventAutoHideAsync();
+  //native performace Animations , screen transitions 
+  enableScreens(true); // Call this before the app renders
 
 type BroadcastOrder = {
   id: string;
@@ -48,8 +51,8 @@ type BroadcastPayload = {
 const VIBRATION_PATTERN = [500, 500];
 
 export default function RootLayout() {
-  //native performace Animations , screen transitions 
-  enableScreens(true); // Call this before the app renders
+  const pathname = usePathname();
+  const segments = useSegments();
 
   const [customAnimDone, setCustomAnimDone] = useState<boolean>(false);
   const isHydrated = useUserStore((state) => state.isHydrated);
@@ -59,6 +62,13 @@ export default function RootLayout() {
 
   const [broadcast, setBroadcast] = useState<BroadcastPayload | null>(null);
   const isRingingRef = useRef(false);
+
+  // Check if user is currently on the Available Orders screen
+  const isAvailableScreen =
+    pathname === "/available" ||
+    pathname === "/(tabs)/available" ||
+    pathname?.includes("available") ||
+    (segments as string[]).includes("available");
 
   useEffect(() => {
     useUserStore.getState().hydrateSession();
@@ -113,13 +123,55 @@ export default function RootLayout() {
   // Listen to incoming broadcast offers (only when authenticated and online)
   useSocketEvent<BroadcastPayload>("rider:broadcast", (payload) => {
     const currentOnline = useUserStore.getState().user?.isOnline;
+    const orderId = payload?.order?.id;
+    const currentAppState = AppState.currentState;
+
+    console.log("📡 [Socket rider:broadcast] Event Received:", {
+      appState: currentAppState,
+      isOnline: currentOnline,
+      isAuthenticated,
+      orderId,
+      payload,
+    });
+
+    if (orderId && useBroadcastStore.getState().isDeclined(orderId)) {
+      console.log("ℹ️ [Socket rider:broadcast] Order was already declined, ignoring:", orderId);
+      return;
+    }
+
     if (payload?.order && isAuthenticated && currentOnline) {
-      setBroadcast(payload);
-      startRinging();
+      if (currentAppState === "active") {
+        // App is open in foreground: Show in-app broadcast modal and ring
+        setBroadcast(payload);
+        startRinging();
+      } else {
+        // App is MINIMIZED / BACKGROUND: Show OS notification banner immediately
+        console.log("📲 [Socket rider:broadcast] App is in background/minimized. Triggering local push notification!");
+        pushNotificationService.scheduleLocalNotification(
+          "🛵 New Delivery Broadcast!",
+          `Order #${payload.order.id.slice(-6).toUpperCase()} • ₹${payload.order.totalAmount} • Tap to view`,
+          {
+            orderId: payload.order.id,
+            type: "broadcast",
+            screen: "available",
+          },
+          "orders",
+          1
+        );
+      }
     }
   });
 
+  // Only display global broadcast modal when online and NOT on the Available screen
   const activeBroadcast = isOnline ? broadcast : null;
+  const showGlobalBroadcastModal = !!activeBroadcast && !isAvailableScreen;
+
+  // Ensure global modal state is cleared immediately when navigating to Available screen
+  useEffect(() => {
+    if (isAvailableScreen && broadcast) {
+      setBroadcast(null);
+    }
+  }, [isAvailableScreen, broadcast]);
 
   // If rider toggles to offline, stop ringing
   useEffect(() => {
@@ -192,10 +244,17 @@ export default function RootLayout() {
     [broadcast?.order, stopRinging]
   );
 
-  const handleDecline = useCallback(() => {
-    stopRinging();
-    setBroadcast(null);
-  }, [stopRinging]);
+  const handleDecline = useCallback(
+    (orderId?: string) => {
+      stopRinging();
+      const id = orderId || broadcast?.order?.id;
+      if (id) {
+        useBroadcastStore.getState().declineBroadcast(id);
+      }
+      setBroadcast(null);
+    },
+    [broadcast?.order?.id, stopRinging]
+  );
 
   return (
     <KeyboardProvider>
@@ -216,13 +275,13 @@ export default function RootLayout() {
                 </Stack>
 
                 <Modal
-                  visible={!!activeBroadcast}
+                  visible={showGlobalBroadcastModal}
                   transparent
                   animationType="fade"
                   statusBarTranslucent
                 >
                   <View style={styles.modalBackdrop}>
-                    {activeBroadcast && (
+                    {showGlobalBroadcastModal && activeBroadcast && (
                       <BroadcastOrderCard
                         data={activeBroadcast}
                         onAccept={handleAccept}

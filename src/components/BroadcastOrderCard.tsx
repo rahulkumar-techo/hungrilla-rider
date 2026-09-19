@@ -5,8 +5,10 @@ import soundService from '@/services/sound.service';
 const VIBRATION_PATTERN = [500, 500];
 
 const BroadcastOrderCard = ({ data, onAccept, onDecline }: any) => {
-  const { order, expiresAt, radiusKm } = data;
-  const orderId = order?.id;
+  const order = data?.order || data;
+  const orderId = order?.id || data?.orderId || data?.id;
+  const expiresAt = data?.expiresAt || order?.broadcastExpiresAt || Date.now() + 30000;
+  const radiusKm = data?.radiusKm ?? order?.broadcastRadiusKm ?? order?.offerDistanceKm ?? 5;
 
   const [secondsLeft, setSecondsLeft] = useState(() =>
     Math.max(0, Math.floor((expiresAt - Date.now()) / 1000))
@@ -30,7 +32,9 @@ const BroadcastOrderCard = ({ data, onAccept, onDecline }: any) => {
         clearInterval(interval);
         soundService.stop("alert");
         Vibration.cancel();
-        onDecline?.(orderId); // auto-expire treated as decline
+        if (orderId) {
+          onDecline?.(orderId); // auto-expire treated as decline
+        }
       }
     }, 1000);
     return () => clearInterval(interval);
@@ -39,13 +43,17 @@ const BroadcastOrderCard = ({ data, onAccept, onDecline }: any) => {
   const handleDeclinePress = () => {
     soundService.stop("alert");
     Vibration.cancel();
-    onDecline?.(order.id);
+    if (orderId) {
+      onDecline?.(orderId);
+    }
   };
 
   const handleAcceptPress = () => {
     soundService.stop("alert");
     Vibration.cancel();
-    onAccept?.(order.id);
+    if (orderId) {
+      onAccept?.(orderId);
+    }
   };
 
   const progress = Math.max(0, Math.min(1, secondsLeft / 30))
@@ -53,7 +61,7 @@ const BroadcastOrderCard = ({ data, onAccept, onDecline }: any) => {
   return (
     <View style={styles.card}>
       <View style={styles.headerRow}>
-        <Text style={styles.orderId}>{order.id}</Text>
+        <Text style={styles.orderId}>{orderId || "Order"}</Text>
         <View style={styles.timerBadge}>
           <Text style={styles.timerText}>{secondsLeft}s</Text>
         </View>

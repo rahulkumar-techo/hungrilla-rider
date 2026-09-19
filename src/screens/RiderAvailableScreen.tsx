@@ -16,7 +16,8 @@ import RiderHeader from "../components/RiderHeader";
 import BroadcastOrderCard from "../components/BroadcastOrderCard";
 import LiveBlink from "../components/LiveBlink";
 import { useRiderSocket } from "../hooks/useRiderSocket";
-import { useBroadcastOffersQuery, useRejectBroadcast } from "../hooks/userRider";
+import { useBroadcastOffersQuery } from "@/hooks/rider/useRiderBroadcast";
+import { useBroadcastStore } from "@/store/broadcast.store";
 import { RiderBroadcastPayload } from "@/utils/socketEvents";
 
 const TAB_BAR_HEIGHT = 64;
@@ -37,44 +38,73 @@ export default function RiderAvailableScreen() {
   const bottomPadding = Math.max(safeBottom, 16) + TAB_BAR_HEIGHT + 24;
 
   const { broadcastOffers, acceptOffer, declineOffer } = useRiderSocket();
-  const { mutate: rejectBroadcastMutate } = useRejectBroadcast();
+  const declinedOrderIds = useBroadcastStore((state) => state.declinedOrderIds);
 
   // REST polling fallback
   const { data: restBroadcasts, refetch: refetchBroadcasts, isRefetching } = useBroadcastOffersQuery(isOnline);
 
   // Combine Socket offers and REST fallback offers matching RiderBroadcastPayload
   const allOffers: RiderBroadcastPayload[] = useMemo(() => {
-    if (broadcastOffers.length > 0) return broadcastOffers;
-    if (restBroadcasts?.broadcasts && Array.isArray(restBroadcasts.broadcasts)) {
-      return restBroadcasts.broadcasts.map((b) => {
-        const expTime = b.expiresAt ? new Date(b.expiresAt).getTime() : Date.now() + 30000;
-        return {
+    // 1. Filter live socket offers
+    const validSocketOffers = broadcastOffers.filter((o) => {
+      const id = o.order?.id || (o as any)?.id || (o as any)?.orderId;
+      return id && !useBroadcastStore.getState().isDeclined(id);
+    });
+
+    if (validSocketOffers.length > 0) return validSocketOffers;
+
+    // 2. Filter REST fallback offers
+    const rawList = Array.isArray(restBroadcasts?.broadcasts)
+      ? restBroadcasts.broadcasts
+      : Array.isArray((restBroadcasts as any)?.data)
+      ? (restBroadcasts as any).data
+      : Array.isArray(restBroadcasts)
+      ? restBroadcasts
+      : [];
+
+    if (rawList.length > 0) {
+      const mappedOffers: RiderBroadcastPayload[] = [];
+      for (const b of rawList as any[]) {
+        if (!b) continue;
+        const orderObj = b.order || b;
+        const orderId = orderObj?.id || orderObj?._id || b?.orderId || b?.id;
+        if (!orderId || useBroadcastStore.getState().isDeclined(orderId)) continue;
+
+        const expTime = b.expiresAt
+          ? new Date(b.expiresAt).getTime()
+          : orderObj?.broadcastExpiresAt
+          ? new Date(orderObj.broadcastExpiresAt).getTime()
+          : Date.now() + 30000;
+
+        mappedOffers.push({
           order: {
-            id: b.order.id,
-            orderStatus: b.order.orderStatus,
-            restaurantId: b.order.restaurantId,
-            deliveryAddress: b.order.deliveryAddress,
-            totalAmount: b.order.totalAmount,
-            riderFee: b.order.riderFee ?? b.estimatedEarnings ?? 45,
-            deliveryCharge: b.order.deliveryCharge,
-            paymentMethod: b.order.paymentMethod,
+            id: String(orderId),
+            orderStatus: orderObj.orderStatus || "broadcast",
+            restaurantId: orderObj.restaurantId || "",
+            deliveryAddress: orderObj.deliveryAddress || "Customer address",
+            pinCode: orderObj.pinCode || "",
+            totalAmount: orderObj.totalAmount || 0,
+            riderFee: orderObj.riderFee ?? b.estimatedEarnings ?? 45,
+            deliveryCharge: orderObj.deliveryCharge || 0,
+            paymentMethod: orderObj.paymentMethod || "online",
             broadcastExpiresAt: expTime,
-            broadcastRadiusKm: b.distanceKm ?? 2,
+            broadcastRadiusKm: b.distanceKm ?? orderObj.broadcastRadiusKm ?? 2,
+            offerDistanceKm: b.distanceKm ?? orderObj.offerDistanceKm ?? 2,
           },
           expiresAt: expTime,
-          radiusKm: b.distanceKm ?? 2,
-        };
-      });
+          radiusKm: b.distanceKm ?? orderObj.broadcastRadiusKm ?? 2,
+        });
+      }
+      return mappedOffers;
     }
     return [];
-  }, [broadcastOffers, restBroadcasts]);
+  }, [broadcastOffers, restBroadcasts, declinedOrderIds]);
 
   const handleDecline = useCallback(
     (orderId: string) => {
       declineOffer(orderId);
-      rejectBroadcastMutate({ orderId, payload: { reason: "distance_too_far" } });
     },
-    [declineOffer, rejectBroadcastMutate]
+    [declineOffer]
   );
 
   return (
@@ -126,7 +156,7 @@ export default function RiderAvailableScreen() {
         // List of Broadcast Offer Cards
         <FlatList
           data={allOffers}
-          keyExtractor={(item) => item.order.id}
+          keyExtractor={(item, index) => item.order?.id || (item as any)?.id || String(index)}
           renderItem={({ item }) => (
             <BroadcastOrderCard
               data={item}
