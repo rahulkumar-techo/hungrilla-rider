@@ -1,7 +1,14 @@
 import { api } from "./client";
 import type { LoginFormValues } from "@/validation/login.schema";
 import type { RegisterFormValues } from "@/validation/register.schema";
-import type { LoginApiResponse, MeApiResponse } from "@/types/auth.types";
+import type {
+  LoginApiResponse,
+  MeApiResponse,
+  PasswordResetRequestPayload,
+  PasswordResetRequestResponse,
+  PasswordResetConfirmPayload,
+  PasswordResetConfirmResponse,
+} from "@/types/auth.types";
 
 export const authApi = {
   login: async (payload: LoginFormValues) => {
@@ -30,6 +37,14 @@ export const authApi = {
   },
   getProfile: async () => {
     const { data } = await api.get<MeApiResponse>("/auth/me");
+    return data;
+  },
+  requestPasswordReset: async (payload: PasswordResetRequestPayload) => {
+    const { data } = await api.post<PasswordResetRequestResponse>("/auth/password/reset-request", payload);
+    return data;
+  },
+  confirmPasswordReset: async (payload: PasswordResetConfirmPayload) => {
+    const { data } = await api.post<PasswordResetConfirmResponse>("/auth/password/reset", payload);
     return data;
   },
 };

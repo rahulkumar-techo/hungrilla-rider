@@ -10,7 +10,9 @@ import {
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { theme } from "@/themes";
 import { useCashDeposits, useRiderEarnings, useRiderPayouts } from "../hooks/userRider";
-import { RiderEarningsData } from "../api/rider-api.type";
+import { CashDepositItem, RecentEarningItem, RiderEarningsData, Trip } from "../api/rider-api.type";
+
+const ITEMS_PER_PAGE = 10;
 
 // ---- Reusable Card ----
 interface CardProps {
@@ -45,6 +47,131 @@ const formatDate = (isoDate: string) => {
         .padStart(2, "0")}/${d.getFullYear()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 };
 
+const formatDateGroupLabel = (isoDate: string) => {
+    if (!isoDate) return "Earlier";
+    const d = new Date(isoDate);
+    if (isNaN(d.getTime())) return "Earlier";
+
+    const now = new Date();
+    const isToday =
+        d.getDate() === now.getDate() &&
+        d.getMonth() === now.getMonth() &&
+        d.getFullYear() === now.getFullYear();
+
+    if (isToday) return "Today";
+
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const isYesterday =
+        d.getDate() === yesterday.getDate() &&
+        d.getMonth() === yesterday.getMonth() &&
+        d.getFullYear() === yesterday.getFullYear();
+
+    if (isYesterday) return "Yesterday";
+
+    return d.toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+    });
+};
+
+interface DateGroup<T> {
+    dateKey: string;
+    dateLabel: string;
+    totalAmount: number;
+    items: T[];
+}
+
+// Group trips by date key while maintaining sort order
+const groupTripsByDate = (trips: (Trip | RecentEarningItem)[]): DateGroup<Trip | RecentEarningItem>[] => {
+    const groups: DateGroup<Trip | RecentEarningItem>[] = [];
+    const groupMap = new Map<string, DateGroup<Trip | RecentEarningItem>>();
+
+    for (const trip of trips) {
+        const label = formatDateGroupLabel(trip.createdAt);
+        let group = groupMap.get(label);
+        if (!group) {
+            group = {
+                dateKey: label,
+                dateLabel: label,
+                totalAmount: 0,
+                items: [],
+            };
+            groupMap.set(label, group);
+            groups.push(group);
+        }
+        group.items.push(trip);
+        group.totalAmount += Number(trip.amount) || 0;
+    }
+
+    return groups;
+};
+
+// ---- Pagination Control ----
+interface PaginationControlProps {
+    currentPage: number;
+    totalPages: number;
+    totalItems: number;
+    onPrev: () => void;
+    onNext: () => void;
+}
+
+const PaginationControl = ({
+    currentPage,
+    totalPages,
+    totalItems,
+    onPrev,
+    onNext,
+}: PaginationControlProps) => {
+    if (totalPages <= 1) return null;
+
+    return (
+        <View style={styles.paginationRow}>
+            <TouchableOpacity
+                style={[styles.pageBtn, currentPage === 1 && styles.pageBtnDisabled]}
+                disabled={currentPage === 1}
+                onPress={onPrev}
+                activeOpacity={0.7}
+            >
+                <Ionicons
+                    name="chevron-back"
+                    size={14}
+                    color={currentPage === 1 ? "#A1A1AA" : theme.colors.text.primary}
+                />
+                <Text style={[styles.pageBtnText, currentPage === 1 && styles.pageBtnTextDisabled]}>
+                    Prev
+                </Text>
+            </TouchableOpacity>
+
+            <View style={styles.pageIndicatorBox}>
+                <Text style={styles.pageIndicatorText}>
+                    Page {currentPage} of {totalPages}
+                </Text>
+                <Text style={styles.pageTotalCountText}>
+                    ({totalItems} total)
+                </Text>
+            </View>
+
+            <TouchableOpacity
+                style={[styles.pageBtn, currentPage === totalPages && styles.pageBtnDisabled]}
+                disabled={currentPage === totalPages}
+                onPress={onNext}
+                activeOpacity={0.7}
+            >
+                <Text style={[styles.pageBtnText, currentPage === totalPages && styles.pageBtnTextDisabled]}>
+                    Next
+                </Text>
+                <Ionicons
+                    name="chevron-forward"
+                    size={14}
+                    color={currentPage === totalPages ? "#A1A1AA" : theme.colors.text.primary}
+                />
+            </TouchableOpacity>
+        </View>
+    );
+};
+
 interface EarningHistoryProps {
     style?: ViewStyle | ViewStyle[];
 }
@@ -54,6 +181,8 @@ type TabType = "trips" | "breakdown" | "payouts" | "deposits";
 // ---- Main Component ----
 const EarningHistory = ({ style }: EarningHistoryProps) => {
     const [activeTab, setActiveTab] = useState<TabType>("trips");
+    const [tripPage, setTripPage] = useState(1);
+    const [depositPage, setDepositPage] = useState(1);
 
     const { data: rawEarnings, isLoading: isEarningsLoading } = useRiderEarnings();
     const { data: payoutsData, isLoading: isPayoutsLoading } = useRiderPayouts();
@@ -69,17 +198,32 @@ const EarningHistory = ({ style }: EarningHistoryProps) => {
         ? earnings.trips
         : [];
 
-    const filterTrips = [...recentEarnings]
-        .sort(
-            (a, b) =>
-                new Date(b?.createdAt ?? 0).getTime() -
-                new Date(a?.createdAt ?? 0).getTime()
-        )
-        .slice(0, 10);
+    // Sort all trips descending
+    const allSortedTrips = [...recentEarnings].sort(
+        (a, b) =>
+            new Date(b?.createdAt ?? 0).getTime() -
+            new Date(a?.createdAt ?? 0).getTime()
+    );
+
+    // Trip pagination
+    const totalTripPages = Math.max(1, Math.ceil(allSortedTrips.length / ITEMS_PER_PAGE));
+    const safeTripPage = Math.min(tripPage, totalTripPages);
+    const currentTrips = allSortedTrips.slice((safeTripPage - 1) * ITEMS_PER_PAGE, safeTripPage * ITEMS_PER_PAGE);
+    const groupedTrips = groupTripsByDate(currentTrips);
 
     const breakdown = earnings?.breakdown;
     const payouts = Array.isArray(payoutsData?.payouts) ? payoutsData.payouts : [];
-    const deposits = Array.isArray(depositsData?.deposits) ? depositsData.deposits : [];
+    
+    // Sort all deposits descending
+    const allDeposits: CashDepositItem[] = Array.isArray(depositsData?.deposits) ? depositsData.deposits : [];
+    const sortedDeposits = [...allDeposits].sort(
+        (a, b) => new Date(b?.createdAt ?? 0).getTime() - new Date(a?.createdAt ?? 0).getTime()
+    );
+
+    // Deposit pagination
+    const totalDepositPages = Math.max(1, Math.ceil(sortedDeposits.length / ITEMS_PER_PAGE));
+    const safeDepositPage = Math.min(depositPage, totalDepositPages);
+    const currentDeposits = sortedDeposits.slice((safeDepositPage - 1) * ITEMS_PER_PAGE, safeDepositPage * ITEMS_PER_PAGE);
 
     const netEarnings = earnings?.netEarnings ?? earnings?.totalEarnings ?? 0;
     const todayEarnings = earnings?.todayEarnings ?? 0;
@@ -141,53 +285,80 @@ const EarningHistory = ({ style }: EarningHistoryProps) => {
 
                     {isEarningsLoading ? (
                         <ActivityIndicator size="small" color={theme.colors.primary[500]} style={{ marginVertical: 20 }} />
-                    ) : filterTrips.length === 0 ? (
+                    ) : allSortedTrips.length === 0 ? (
                         <View style={styles.emptyContainer}>
                             <Ionicons name="receipt-outline" size={26} color={theme.colors.text.disabled} />
                             <Text style={styles.emptyTitle}>No trip earnings recorded</Text>
                             <Text style={styles.emptySubtitle}>Completed orders will show payouts and bonuses here.</Text>
                         </View>
                     ) : (
-                        filterTrips.map((trip, index) => {
-                            const isSettled = trip.status === "settled";
-                            return (
-                                <View key={trip.id || `trip-${index}`}>
-                                    <View style={styles.tripRow}>
-                                        <View style={styles.tripLeft}>
-                                            <View
-                                                style={[
-                                                    styles.tripIconBox,
-                                                    isSettled ? styles.settledIconBox : styles.pendingIconBox,
-                                                ]}
-                                            >
-                                                <Ionicons
-                                                    name={isSettled ? "checkmark-circle" : "time-outline"}
-                                                    size={16}
-                                                    color={isSettled ? theme.colors.success[600] : theme.colors.warning[500]}
-                                                />
-                                            </View>
-                                            <View style={styles.tripInfoCol}>
-                                                <Text style={styles.orderId}>{formatOrderId(trip.orderId)}</Text>
-                                                <Text style={styles.tripMeta} numberOfLines={1}>
-                                                    <Text
-                                                        style={[
-                                                            styles.statusTag,
-                                                            isSettled ? styles.statusSettled : styles.statusPending,
-                                                        ]}
-                                                    >
-                                                        {(trip.status || "pending").toUpperCase()}
-                                                    </Text>
-                                                    {"  •  "}
-                                                    {formatDate(trip.createdAt)}
-                                                </Text>
-                                            </View>
+                        <View>
+                            {groupedTrips.map((group, groupIdx) => (
+                                <View key={group.dateKey || `group-${groupIdx}`} style={styles.dateGroupBlock}>
+                                    {/* Date Group Header */}
+                                    <View style={styles.dateGroupHeader}>
+                                        <View style={styles.dateGroupHeaderLeft}>
+                                            <Ionicons name="calendar-outline" size={13} color={theme.colors.text.secondary} />
+                                            <Text style={styles.dateGroupLabel}>{group.dateLabel}</Text>
                                         </View>
-                                        <Text style={styles.amount}>+₹{trip.amount ?? 0}</Text>
+                                        <View style={styles.dateGroupTotalBadge}>
+                                            <Text style={styles.dateGroupTotalText}>+₹{group.totalAmount}</Text>
+                                        </View>
                                     </View>
-                                    {index < filterTrips.length - 1 && <View style={styles.divider} />}
+
+                                    {/* Trips for this Date */}
+                                    {group.items.map((trip, index) => {
+                                        const isSettled = trip.status === "settled";
+                                        return (
+                                            <View key={trip.id || `trip-${index}`}>
+                                                <View style={styles.tripRow}>
+                                                    <View style={styles.tripLeft}>
+                                                        <View
+                                                            style={[
+                                                                styles.tripIconBox,
+                                                                isSettled ? styles.settledIconBox : styles.pendingIconBox,
+                                                            ]}
+                                                        >
+                                                            <Ionicons
+                                                                name={isSettled ? "checkmark-circle" : "time-outline"}
+                                                                size={16}
+                                                                color={isSettled ? theme.colors.success[600] : theme.colors.warning[500]}
+                                                            />
+                                                        </View>
+                                                        <View style={styles.tripInfoCol}>
+                                                            <Text style={styles.orderId}>{formatOrderId(trip.orderId)}</Text>
+                                                            <Text style={styles.tripMeta} numberOfLines={1}>
+                                                                <Text
+                                                                    style={[
+                                                                        styles.statusTag,
+                                                                        isSettled ? styles.statusSettled : styles.statusPending,
+                                                                    ]}
+                                                                >
+                                                                    {(trip.status || "pending").toUpperCase()}
+                                                                </Text>
+                                                                {"  •  "}
+                                                                {formatDate(trip.createdAt)}
+                                                            </Text>
+                                                        </View>
+                                                    </View>
+                                                    <Text style={styles.amount}>+₹{trip.amount ?? 0}</Text>
+                                                </View>
+                                                {index < group.items.length - 1 && <View style={styles.divider} />}
+                                            </View>
+                                        );
+                                    })}
                                 </View>
-                            );
-                        })
+                            ))}
+
+                            {/* Pagination Controls */}
+                            <PaginationControl
+                                currentPage={safeTripPage}
+                                totalPages={totalTripPages}
+                                totalItems={allSortedTrips.length}
+                                onPrev={() => setTripPage((p) => Math.max(1, p - 1))}
+                                onNext={() => setTripPage((p) => Math.min(totalTripPages, p + 1))}
+                            />
+                        </View>
                     )}
                 </View>
             )}
@@ -326,34 +497,45 @@ const EarningHistory = ({ style }: EarningHistoryProps) => {
 
                     {isDepositsLoading ? (
                         <ActivityIndicator size="small" color={theme.colors.primary[500]} style={{ marginVertical: 20 }} />
-                    ) : deposits.length === 0 ? (
+                    ) : sortedDeposits.length === 0 ? (
                         <View style={styles.emptyContainer}>
                             <Ionicons name="cash-outline" size={24} color={theme.colors.text.disabled} />
                             <Text style={styles.emptyTitle}>No cash deposits recorded</Text>
                             <Text style={styles.emptySubtitle}>Deposit COD cash from the Home tab to keep your limit open.</Text>
                         </View>
                     ) : (
-                        deposits.map((dep, index) => (
-                            <View key={dep.id || `dep-${index}`}>
-                                <View style={styles.tripRow}>
-                                    <View style={styles.tripLeft}>
-                                        <View style={[styles.tripIconBox, styles.pendingIconBox]}>
-                                            <Ionicons name="arrow-up-circle-outline" size={16} color="#D97706" />
+                        <View>
+                            {currentDeposits.map((dep, index) => (
+                                <View key={dep.id || `dep-${index}`}>
+                                    <View style={styles.tripRow}>
+                                        <View style={styles.tripLeft}>
+                                            <View style={[styles.tripIconBox, styles.pendingIconBox]}>
+                                                <Ionicons name="arrow-up-circle-outline" size={16} color="#D97706" />
+                                            </View>
+                                            <View style={styles.tripInfoCol}>
+                                                <Text style={styles.orderId}>
+                                                    {dep.paymentMethod?.toUpperCase() || "UPI"} Deposit
+                                                </Text>
+                                                <Text style={styles.tripMeta}>
+                                                    {dep.status?.toUpperCase() || "VERIFIED"} • {formatDate(dep.createdAt)}
+                                                </Text>
+                                            </View>
                                         </View>
-                                        <View style={styles.tripInfoCol}>
-                                            <Text style={styles.orderId}>
-                                                {dep.paymentMethod?.toUpperCase() || "UPI"} Deposit
-                                            </Text>
-                                            <Text style={styles.tripMeta}>
-                                                {dep.status?.toUpperCase() || "VERIFIED"} • {formatDate(dep.createdAt)}
-                                            </Text>
-                                        </View>
+                                        <Text style={[styles.amount, { color: "#D97706" }]}>₹{dep.amount}</Text>
                                     </View>
-                                    <Text style={[styles.amount, { color: "#D97706" }]}>₹{dep.amount}</Text>
+                                    {index < currentDeposits.length - 1 && <View style={styles.divider} />}
                                 </View>
-                                {index < deposits.length - 1 && <View style={styles.divider} />}
-                            </View>
-                        ))
+                            ))}
+
+                            {/* Pagination Controls */}
+                            <PaginationControl
+                                currentPage={safeDepositPage}
+                                totalPages={totalDepositPages}
+                                totalItems={sortedDeposits.length}
+                                onPrev={() => setDepositPage((p) => Math.max(1, p - 1))}
+                                onNext={() => setDepositPage((p) => Math.min(totalDepositPages, p + 1))}
+                            />
+                        </View>
                     )}
                 </View>
             )}
@@ -610,5 +792,87 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontFamily: theme.typography.family.bold,
         color: "#111827",
+    },
+    dateGroupBlock: {
+        marginBottom: 12,
+        backgroundColor: "#F9FAFB",
+        borderRadius: 12,
+        padding: 10,
+        borderWidth: 1,
+        borderColor: "#E5E7EB",
+    },
+    dateGroupHeader: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        paddingBottom: 8,
+        marginBottom: 4,
+        borderBottomWidth: 1,
+        borderBottomColor: "#E5E7EB",
+    },
+    dateGroupHeaderLeft: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+    },
+    dateGroupLabel: {
+        fontSize: 12,
+        fontFamily: theme.typography.family.bold,
+        color: theme.colors.text.primary,
+    },
+    dateGroupTotalBadge: {
+        backgroundColor: "#ECFDF5",
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: "#A7F3D0",
+    },
+    dateGroupTotalText: {
+        fontSize: 11,
+        fontFamily: theme.typography.family.bold,
+        color: "#059669",
+    },
+    paginationRow: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        marginTop: 12,
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: theme.colors.border.light,
+    },
+    pageBtn: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+        backgroundColor: "#F3F4F6",
+    },
+    pageBtnDisabled: {
+        opacity: 0.4,
+    },
+    pageBtnText: {
+        fontSize: 12,
+        fontFamily: theme.typography.family.medium,
+        color: theme.colors.text.primary,
+    },
+    pageBtnTextDisabled: {
+        color: "#9CA3AF",
+    },
+    pageIndicatorBox: {
+        alignItems: "center",
+    },
+    pageIndicatorText: {
+        fontSize: 12,
+        fontFamily: theme.typography.family.semiBold,
+        color: theme.colors.text.primary,
+    },
+    pageTotalCountText: {
+        fontSize: 10,
+        fontFamily: theme.typography.family.regular,
+        color: theme.colors.text.tertiary,
     },
 });

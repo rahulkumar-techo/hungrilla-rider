@@ -71,7 +71,7 @@ hungrilla-rider/
 │       └── ci.yml               # Automated GitHub Actions CI pipeline
 ├── assets/
 │   ├── animations/              # Lottie loading animations
-│   ├── expo-icons/              # Adaptive icons and splash images
+│   ├── app-icons/               # Adaptive icons and splash images
 │   └── sounds/                  # Audio files (alert, notification, success, error)
 ├── src/
 │   ├── api/                     # Axios instance, interceptors & API services

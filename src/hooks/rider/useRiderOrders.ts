@@ -142,3 +142,55 @@ export const useUpdateOrderPaymentStatus = () => {
     },
   });
 };
+
+/**
+ * Fetch real-time turn-by-turn route, traffic ETA, and decoded polyline
+ */
+export const useTrackingRoute = (orderId?: string, enabled = true) => {
+  return useQuery({
+    queryKey: ["trackingRoute", orderId],
+    queryFn: () => {
+      if (!orderId) throw new Error("orderId required for tracking route");
+      return driverApi.getTrackingRoute(orderId);
+    },
+    enabled: Boolean(orderId) && enabled,
+    staleTime: 15 * 1000,
+    refetchInterval: 30 * 1000,
+    retry: 1,
+  });
+};
+
+/**
+ * Unassign / drop an order back to the broadcast pool (vehicle breakdown / emergency)
+ */
+export const useUnassignOrder = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ orderId, partnerId, reason }: { orderId: string; partnerId: string; reason?: string }) =>
+      driverApi.unassignOrder(orderId, { partnerId, reason }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["activeOrderDetails", variables.orderId] });
+      queryClient.invalidateQueries({ queryKey: deliveryOrdersKeys.all });
+      queryClient.invalidateQueries({ queryKey: ["broadcasts"] });
+      queryClient.invalidateQueries({ queryKey: earningsKeys.all });
+    },
+  });
+};
+
+/**
+ * Directly assign a delivery partner to an order
+ */
+export const useAssignOrder = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ orderId, partnerId, partnerName }: { orderId: string; partnerId: string; partnerName?: string }) =>
+      driverApi.assignOrder(orderId, { partnerId, partnerName }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["activeOrderDetails", variables.orderId] });
+      queryClient.invalidateQueries({ queryKey: deliveryOrdersKeys.all });
+      queryClient.invalidateQueries({ queryKey: ["broadcasts"] });
+    },
+  });
+};

@@ -39,7 +39,15 @@ export function handleNotification(
     return false;
   }
 
-  // 3. Obtain authentication and user lifecycle state
+  // 3. Clean up human-readable title & body (avoiding raw stringified JSON bodies)
+  const rawObj = typeof rawPayload === "object" && rawPayload !== null ? (rawPayload as Record<string, any>) : {};
+  const displayTitle = title || rawObj.title || "Hungrilla Alert 🛵";
+  let displayBody = body || rawObj.message || rawObj.body;
+  if (typeof displayBody === "string" && displayBody.trim().startsWith("{")) {
+    displayBody = rawObj.message || (data.orderId ? `Order #${data.orderId.slice(-6).toUpperCase()} update` : "Tap to view update");
+  }
+
+  // 4. Obtain authentication and user lifecycle state
   const userState = useUserStore.getState();
   const isAuthenticated = userState.isAuthenticated;
   const isHydrated = userState.isHydrated;
@@ -51,19 +59,19 @@ export function handleNotification(
     isOnline,
   };
 
-  // 4. If session is not yet hydrated or user is unauthenticated, queue as pending notification
+  // 5. If session is not yet hydrated or user is unauthenticated, queue as pending notification
   if (!isHydrated || !isAuthenticated) {
-    useNotificationStore.getState().setPendingNotification(data, title, body);
+    useNotificationStore.getState().setPendingNotification(data, displayTitle, displayBody);
     return true;
   }
 
-  // 5. Dispatch to dedicated business handlers
+  // 6. Dispatch to dedicated business handlers
   switch (data.type) {
     case "order_broadcast":
     case "broadcast":
     case "broadcast_offer":
     case "rider:broadcast":
-      handleOrderBroadcast(data, context, isTapAction, title, body);
+      handleOrderBroadcast(data, context, isTapAction, displayTitle, displayBody);
       break;
 
     case "order_assigned":

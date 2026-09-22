@@ -32,6 +32,12 @@ import {
     ShareLocationResponse,
     SubmitCashDepositResponse,
     SupportTicketsResponse,
+    TrackingRouteResponse,
+    UnassignOrderPayload,
+    UnassignOrderResponse,
+    AssignOrderPayload,
+    AssignOrderResponse,
+    DeleteAccountResponse,
 } from "./rider-api.type";
 import { OrderResponseRequestOtp } from "../types";
 
@@ -507,6 +513,62 @@ export const driverApi = {
         const response = await api.post<RegisterPushTokenResponse>(
             "/notifications/register-token",
             payload
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   GET /orders/:orderId/tracking-route
+     * @desc    Fetch server-calculated live route directions, polyline, and ETA for active order.
+     * @access  Private (Rider / Customer / Admin)
+     */
+    async getTrackingRoute(orderId: string): Promise<TrackingRouteResponse> {
+        const response = await api.get<TrackingRouteResponse>(
+            `/orders/${orderId}/tracking-route`
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   PATCH /orders/:orderId/unassign
+     * @desc    Voluntarily unassign / drop an order back to the broadcast pool.
+     * @access  Private (Rider / Admin / Vendor)
+     */
+    async unassignOrder(
+        orderId: string,
+        payload: UnassignOrderPayload
+    ): Promise<UnassignOrderResponse> {
+        const response = await api.patch<UnassignOrderResponse>(
+            `/orders/${orderId}/unassign`,
+            payload
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   PATCH /orders/:orderId/assign
+     * @desc    Directly assign a delivery partner to an order.
+     * @access  Private (Rider / Admin / Vendor)
+     */
+    async assignOrder(
+        orderId: string,
+        payload: AssignOrderPayload
+    ): Promise<AssignOrderResponse> {
+        const response = await api.patch<AssignOrderResponse>(
+            `/orders/${orderId}/assign`,
+            payload
+        );
+        return response.data;
+    },
+
+    /**
+     * @route   DELETE /users/:userId/account
+     * @desc    Permanently delete rider account and clear personal data (GDPR / Store compliance).
+     * @access  Private (Rider)
+     */
+    async deleteAccount(userId: string): Promise<DeleteAccountResponse> {
+        const response = await api.delete<DeleteAccountResponse>(
+            `/users/${userId}/account`
         );
         return response.data;
     },

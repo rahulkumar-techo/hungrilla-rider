@@ -30,6 +30,7 @@ import { theme } from "@/themes";
 import { driverApi } from "@/api/driver.api";
 import { DeliveredOrder, DeliveryOrderStatus } from "@/api/rider-api.type";
 import { useRiderSocket } from "@/hooks/useRiderSocket";
+import { useTrackingRoute } from "@/hooks/rider";
 import soundService from "@/services/sound.service";
 import {
   calculateBearing,
@@ -139,19 +140,28 @@ export default function MapNavigationScreen() {
     ? "Kitchen Prep & Pickup Counter, Main Road"
     : order?.deliveryAddress || "Customer Delivery Address";
 
-  // Calculate remaining distance & duration
+  // Fetch server-calculated live route directions and ETA
+  const { data: routeResponse } = useTrackingRoute(order?.id, !!order?.id);
+
+  // Calculate remaining distance & duration (using server response with fallback to client calculations)
   const remainingDistanceKm = useMemo(() => {
+    if (routeResponse?.route?.distanceMeters) {
+      return routeResponse.route.distanceMeters / 1000;
+    }
     return calculateDistanceKm(
       riderLocation.latitude,
       riderLocation.longitude,
       destinationCoords.latitude,
       destinationCoords.longitude
     );
-  }, [riderLocation, destinationCoords]);
+  }, [routeResponse, riderLocation, destinationCoords]);
 
   const remainingDurationMins = useMemo(() => {
+    if (routeResponse?.route?.durationSeconds) {
+      return Math.ceil(routeResponse.route.durationSeconds / 60);
+    }
     return estimateDurationMinutes(remainingDistanceKm, Math.max(speedKmh, 22));
-  }, [remainingDistanceKm, speedKmh]);
+  }, [routeResponse, remainingDistanceKm, speedKmh]);
 
   // Polyline route coordinates
   const routePoints: LatLng[] = useMemo(() => {
@@ -358,11 +368,9 @@ export default function MapNavigationScreen() {
 
     const currentStatus = order.orderStatus;
 
-    if (currentStatus === "accepted" || currentStatus === "preparing") {
-      await updateStatusMutation.mutateAsync({ orderId: order.id, status: "picked_up" });
-    } else if (currentStatus === "ready" || currentStatus === "picked_up") {
+    if (currentStatus === "accepted" || currentStatus === "preparing" || currentStatus === "ready") {
       await updateStatusMutation.mutateAsync({ orderId: order.id, status: "out_for_delivery" });
-    } else if (currentStatus === "out_for_delivery" || currentStatus === "on_the_way") {
+    } else if (currentStatus === "out_for_delivery" || currentStatus === "on_the_way" || currentStatus === "picked_up") {
       router.replace({
         pathname: "/activeOrderDetails" as any,
         params: { orderId: order.id },

@@ -77,3 +77,26 @@ export interface InputProps extends TextInputProps {
   hint?: string;
   containerStyle?: any;
 }
+
+// ---- Password Recovery Types ----
+export interface PasswordResetRequestPayload {
+  email: string;
+}
+
+export interface PasswordResetRequestResponse {
+  success: boolean;
+  message: string;
+  otpId?: string;
+}
+
+export interface PasswordResetConfirmPayload {
+  email?: string;
+  otpId?: string;
+  code: string;
+  newPassword: string;
+}
+
+export interface PasswordResetConfirmResponse {
+  success: boolean;
+  message: string;
+}

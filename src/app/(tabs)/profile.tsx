@@ -1,11 +1,5 @@
 import React, { useCallback, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,6 +9,7 @@ import UserProfile from "@/components/profile/UserProfile";
 import EditProfileModal from "@/components/profile/EditProfileModal";
 import { useUserStore } from "@/store/user.store";
 import { useLogout } from "@/hooks/useAuthQuery";
+import { useDeleteAccount } from "@/hooks/rider";
 import { theme } from "@/themes";
 import EarningHistory from "@/components/EarningHistory";
 
@@ -24,6 +19,7 @@ export default function RiderProfileScreen() {
   const user = useUserStore((state) => state.user);
   const [editModalVisible, setEditModalVisible] = React.useState(false);
   const logoutMutation = useLogout();
+  const deleteAccountMutation = useDeleteAccount();
   const { bottom: safeBottom } = useSafeAreaInsets();
   const bottomPadding = Math.max(safeBottom, 16) + TAB_BAR_HEIGHT + 24;
 
@@ -35,6 +31,33 @@ export default function RiderProfileScreen() {
       console.error("Logout failed:", error);
     }
   }, [logoutMutation]);
+
+  const handleDeleteAccount = useCallback(() => {
+    if (!user?.id) return;
+
+    Alert.alert(
+      "Delete Account",
+      "Are you sure you want to permanently delete your delivery partner account? This action cannot be undone and will delete all personal data.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Permanently Delete",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await deleteAccountMutation.mutateAsync(user.id);
+              router.replace("/(auth)/login");
+            } catch (err: any) {
+              Alert.alert(
+                "Error",
+                err?.response?.data?.message || "Failed to delete account. Please try again."
+              );
+            }
+          },
+        },
+      ]
+    );
+  }, [user?.id, deleteAccountMutation]);
 
   const avatarUrl = user?.profileImage || user?.avatar || user?.avatarUrl;
 
@@ -83,7 +106,7 @@ export default function RiderProfileScreen() {
           </Pressable>
         </View>
 
-        {/* Logout Action */}
+        {/* Account Actions */}
         <Text style={styles.sectionTitle}>Account Actions</Text>
         <View style={styles.menuCard}>
           <Pressable
@@ -95,6 +118,22 @@ export default function RiderProfileScreen() {
                 <Ionicons name="log-out-outline" size={18} color="#EF4444" />
               </View>
               <Text style={[styles.rowTitle, styles.logoutText]}>Log Out</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#A1A1AA" />
+          </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [styles.menuRow, pressed && styles.pressedRow]}
+            onPress={handleDeleteAccount}
+            disabled={deleteAccountMutation.isPending}
+          >
+            <View style={styles.rowLeft}>
+              <View style={[styles.iconCircle, styles.logoutCircle]}>
+                <Ionicons name="trash-outline" size={18} color="#DC2626" />
+              </View>
+              <Text style={[styles.rowTitle, { color: "#DC2626" }]}>
+                {deleteAccountMutation.isPending ? "Deleting Account..." : "Delete Account (Permanently)"}
+              </Text>
             </View>
             <Ionicons name="chevron-forward" size={16} color="#A1A1AA" />
           </Pressable>

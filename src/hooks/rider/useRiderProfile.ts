@@ -59,3 +59,19 @@ export const useUpdateRiderProfile = () => {
     },
   });
 };
+
+/**
+ * Permanently delete rider account and clear local session (GDPR / Store compliance)
+ */
+export const useDeleteAccount = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: string) => driverApi.deleteAccount(userId),
+    onSuccess: async () => {
+      // Clear local user store and cached queries
+      await useUserStore.getState().logout();
+      queryClient.clear();
+    },
+  });
+};

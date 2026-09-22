@@ -11,3 +11,4 @@ export {
 } from "./userRider";
 export * from "./usesplashanimation";
 export * from "./useAuthQuery";
+export * from "./usePasswordReset";

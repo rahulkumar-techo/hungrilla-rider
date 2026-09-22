@@ -550,3 +550,56 @@ export interface RegisterPushTokenResponse {
   success: boolean;
 }
 
+// ---- Live Tracking Route & ETA ----
+export interface TrackingRouteStep {
+  index: number;
+  instruction: string;
+  distanceText: string;
+  durationText: string;
+}
+
+export interface TrackingRouteData {
+  polyline: string;
+  distanceText: string;
+  durationText: string;
+  durationInTrafficText?: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  durationInTrafficSeconds?: number;
+  trafficDelayMinutes?: number;
+  trafficDelayText?: string;
+  etaIso: string;
+  steps: TrackingRouteStep[];
+}
+
+export interface TrackingRouteResponse {
+  route: TrackingRouteData;
+  fromCache?: boolean;
+}
+
+// ---- Order Assignment & Unassignment ----
+export interface UnassignOrderPayload {
+  partnerId: string;
+  reason?: string;
+}
+
+export interface UnassignOrderResponse {
+  success?: boolean;
+  order: DeliveredOrder;
+}
+
+export interface AssignOrderPayload {
+  partnerId: string;
+  partnerName?: string;
+}
+
+export interface AssignOrderResponse {
+  success?: boolean;
+  order: DeliveredOrder;
+}
+
+// ---- User Account Deletion ----
+export interface DeleteAccountResponse {
+  success: boolean;
+  message?: string;
+}

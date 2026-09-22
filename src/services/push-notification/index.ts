@@ -8,6 +8,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { driverApi } from "@/api/driver.api";
 import { handleNotification } from "./router";
 import { StandardNotificationData } from "./types";
+import { validateNotificationPayload } from "./validation";
 
 export * from "./types";
 export * from "./validation";
@@ -59,38 +60,39 @@ TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async ({ data, error, execu
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const content = notification?.request?.content;
-    const data = content?.data as StandardNotificationData | undefined;
+    const rawData = content?.data;
+
+    // Validate payload to accurately check notification type even if data is stringified/nested
+    const validated = validateNotificationPayload(rawData);
 
     // Process notification event immediately
-    handleNotification(data, false, content?.title, content?.body);
+    handleNotification(rawData, false, content?.title, content?.body);
 
     const isBroadcastOrOrder =
-      data?.type === "broadcast" ||
-      data?.type === "broadcast_offer" ||
-      data?.type === "order_broadcast" ||
-      data?.type === "rider:broadcast" ||
-      data?.type === "order" ||
-      data?.type === "order_assigned";
+      validated?.type === "broadcast" ||
+      validated?.type === "broadcast_offer" ||
+      validated?.type === "order_broadcast" ||
+      validated?.type === "rider:broadcast" ||
+      validated?.type === "order" ||
+      validated?.type === "order_assigned";
 
     // When app is OPEN in foreground, suppress OS push notification banner
     // because in-app modal / in-app toast handles it directly
     if (isBroadcastOrOrder) {
       return {
-        shouldShowAlert: false,
-        shouldPlaySound: false,
-        shouldSetBadge: false,
         shouldShowBanner: false,
         shouldShowList: false,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
       };
     }
 
     // For other alerts, show status banner normally
     return {
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
       shouldShowBanner: true,
       shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
       priority: Notifications.AndroidNotificationPriority.MAX,
     };
   },

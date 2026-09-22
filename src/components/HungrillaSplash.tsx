@@ -1,15 +1,20 @@
-import React, { useEffect } from 'react';
-import { StyleSheet, View, Text, ViewStyle, TextStyle } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { StyleSheet, View, Text, ViewStyle, TextStyle, Animated } from 'react-native';
 import LottieView from 'lottie-react-native';
 
 import { colors, typography, spacing } from '@/themes';
+
+// Minimum display time in ms to avoid flash when auth hydration finishes instantly
+const MIN_SPLASH_DURATION_MS = 1000;
+// Smooth fade-out transition duration in ms
+const FADE_OUT_DURATION_MS = 250;
 
 interface SplashScreenProps {
   /** True once fonts/theme/auth/data are ready. */
   isAppReady: boolean;
   /** Fires the instant this layer has mounted, so RootLayout can safely hide the native splash. */
   onReadyToDisplay?: () => void;
-  /** Fires once data is ready — safe point to unmount this component. */
+  /** Fires once data is ready and fade-out animation completes. */
   onAnimationComplete?: () => void;
 }
 
@@ -18,18 +23,47 @@ export default function HungrillaSplash({
   onReadyToDisplay,
   onAnimationComplete,
 }: SplashScreenProps): React.JSX.Element {
+  const fadeOpacity = useRef(new Animated.Value(1)).current;
+  const mountTimeRef = useRef(Date.now());
+  const hasTriggeredFadeRef = useRef(false);
+
+  // Notify RootLayout to hide native splash screen once custom splash renders
   useEffect(() => {
-    onReadyToDisplay?.();
+    // Small delay ensures Lottie layer paints before native splash dismisses
+    const timer = setTimeout(() => {
+      onReadyToDisplay?.();
+    }, 50);
+    return () => clearTimeout(timer);
   }, [onReadyToDisplay]);
 
+  // Handle smooth transition once app state is ready
   useEffect(() => {
-    if (isAppReady) {
-      onAnimationComplete?.();
-    }
-  }, [isAppReady, onAnimationComplete]);
+    if (!isAppReady || hasTriggeredFadeRef.current) return;
+
+    // Calculate remaining duration to prevent abrupt disappearance
+    const elapsedTime = Date.now() - mountTimeRef.current;
+    const remainingTime = Math.max(0, MIN_SPLASH_DURATION_MS - elapsedTime);
+
+    const timer = setTimeout(() => {
+      hasTriggeredFadeRef.current = true;
+      // Fade out custom splash smoothly over the already-rendered destination screen
+      Animated.timing(fadeOpacity, {
+        toValue: 0,
+        duration: FADE_OUT_DURATION_MS,
+        useNativeDriver: true,
+      }).start(() => {
+        onAnimationComplete?.();
+      });
+    }, remainingTime);
+
+    return () => clearTimeout(timer);
+  }, [isAppReady, onAnimationComplete, fadeOpacity]);
 
   return (
-    <View style={styles.container}>
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.container, { opacity: fadeOpacity }]}
+    >
       <View style={styles.content}>
         <LottieView
           source={require('@/assets/animations/loading.json')}
@@ -43,7 +77,7 @@ export default function HungrillaSplash({
           <Text style={styles.riderText}>Rider</Text>
         </Text>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

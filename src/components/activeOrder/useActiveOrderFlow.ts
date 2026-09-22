@@ -10,7 +10,9 @@ import {
   useShareLocation,
   useUpdateActiveOrderLocation,
   useUpdateRiderOrderStatus,
-} from "@/hooks/userRider";
+  useUnassignOrder,
+} from "@/hooks/rider";
+import { useUserStore } from "@/store/user.store";
 import { useRiderSocket } from "@/hooks/useRiderSocket";
 import { IncidentType, TimelineStep } from "./index";
 import { formatTime } from "@/rider.utils";
@@ -29,10 +31,12 @@ export function useActiveOrderFlow({
   const queryClient = useQueryClient();
   const [optimisticStatus, setOptimisticStatus] = useState<string | null>(null);
   const [incidentModalVisible, setIncidentModalVisible] = useState(false);
+  const currentUserId = useUserStore((state) => state.user?.id || "");
 
   // Mutations
   const updateLocationMutation = useUpdateActiveOrderLocation();
   const updateStatusMutation = useUpdateRiderOrderStatus();
+  const unassignOrderMutation = useUnassignOrder();
   const geofenceArrivalMutation = useGeofenceArrival();
   const shareLocationMutation = useShareLocation();
   const emergencySosMutation = useEmergencySos();
@@ -130,6 +134,36 @@ export function useActiveOrderFlow({
     if (phoneNumber) Linking.openURL(`tel:${phoneNumber}`).catch(() => {});
   }, []);
 
+  // Voluntary Unassign / Drop Order (Emergency / Vehicle Breakdown)
+  const handleUnassignOrder = useCallback((reason = "vehicle_breakdown") => {
+    if (!orderId || !currentUserId) return;
+
+    Alert.alert(
+      "Unassign Order",
+      "Are you sure you want to drop this order? It will be re-broadcasted to other nearby riders.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Drop Order",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await unassignOrderMutation.mutateAsync({
+                orderId,
+                partnerId: currentUserId,
+                reason,
+              });
+              showToast("Order unassigned and returned to pool.", "notification");
+              router.replace("/(tabs)/available" as any);
+            } catch (err: any) {
+              showToast(err?.response?.data?.message || "Failed to unassign order.", "error");
+            }
+          },
+        },
+      ]
+    );
+  }, [orderId, currentUserId, unassignOrderMutation, showToast]);
+
   // In-App & External Map Navigation
   const handleNavigate = useCallback(() => {
     if (!effectiveOrder) return;
@@ -199,6 +233,7 @@ export function useActiveOrderFlow({
     incidentModalVisible,
     setIncidentModalVisible,
     isUpdatingStatus: updateStatusMutation.isPending,
+    isUnassigning: unassignOrderMutation.isPending,
     isGeofencePending: geofenceArrivalMutation.isPending,
     isNavigating: updateLocationMutation.isPending,
     isReportingIncident: reportIncidentMutation.isPending,
@@ -209,5 +244,6 @@ export function useActiveOrderFlow({
     handleCall,
     handleNavigate,
     handleMarkOutForDelivery,
+    handleUnassignOrder,
   };
 }
