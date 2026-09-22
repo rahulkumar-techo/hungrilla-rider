@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -45,15 +45,13 @@ export default function EditProfileModal({
 
   const updateProfileMutation = useUpdateRiderProfile();
 
-  useEffect(() => {
-    if (visible) {
-      setName(initialName);
-      setPhone(initialPhone);
-      setProfileImage(initialProfileImage);
-      setImageLoadError(false);
-      setErrorMessage(null);
-    }
-  }, [visible, initialName, initialPhone, initialProfileImage]);
+  const handleShow = () => {
+    setName(initialName);
+    setPhone(initialPhone);
+    setProfileImage(initialProfileImage);
+    setImageLoadError(false);
+    setErrorMessage(null);
+  };
 
   const handleSave = async () => {
     if (!userId) {
@@ -94,7 +92,7 @@ export default function EditProfileModal({
       : DEFAULT_AVATAR;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onShow={handleShow}>
       <KeyboardAvoidingView
         style={styles.modalBackdrop}
         behavior={Platform.OS === "ios" ? "padding" : undefined}

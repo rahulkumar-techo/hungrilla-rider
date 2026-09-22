@@ -1,27 +1,56 @@
-import React, { useCallback, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import Ionicons from "@react-native-vector-icons/ionicons";
+import React, { useCallback, useMemo, useState } from "react";
+import { Alert, RefreshControl } from "react-native";
+import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Screen from "@/components/layout/Screen";
-import UserProfile from "@/components/profile/UserProfile";
-import EditProfileModal from "@/components/profile/EditProfileModal";
 import { useUserStore } from "@/store/user.store";
 import { useLogout } from "@/hooks/useAuthQuery";
 import { useDeleteAccount } from "@/hooks/rider";
+import { useRiderEarnings } from "@/hooks/userRider";
 import { theme } from "@/themes";
-import EarningHistory from "@/components/EarningHistory";
+import { RiderEarningsData } from "@/api/rider-api.type";
+import {
+  EditProfileModal,
+  ProfileAccountSection,
+  ProfileAllEarningsBanner,
+  ProfileListItem,
+  ProfileRoleCard,
+  ProfileSupportSection,
+  ProfileTodayEarningsCard,
+  ProfileTodayEmptyState,
+  ProfileTodayTripRow,
+  TodayTripsHeader,
+  UserProfile,
+} from "@/components/profile";
 
 const TAB_BAR_HEIGHT = 64;
 
 export default function RiderProfileScreen() {
   const user = useUserStore((state) => state.user);
-  const [editModalVisible, setEditModalVisible] = React.useState(false);
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
   const logoutMutation = useLogout();
   const deleteAccountMutation = useDeleteAccount();
   const { bottom: safeBottom } = useSafeAreaInsets();
   const bottomPadding = Math.max(safeBottom, 16) + TAB_BAR_HEIGHT + 24;
+
+  const {
+    data: rawEarnings,
+    isLoading: isEarningsLoading,
+    refetch: refetchEarnings,
+  } = useRiderEarnings();
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetchEarnings();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetchEarnings]);
 
   const handleLogout = useCallback(async () => {
     try {
@@ -57,88 +86,182 @@ export default function RiderProfileScreen() {
         },
       ]
     );
-  }, [user?.id, deleteAccountMutation]);
+  }, [user, deleteAccountMutation]);
+
+  const earnings: RiderEarningsData | undefined =
+    rawEarnings?.earnings ||
+    rawEarnings?.data ||
+    (rawEarnings?.totalEarnings !== undefined ? (rawEarnings as any) : undefined);
+
+  const todayEarnings = earnings?.todayEarnings ?? 0;
+  const tripsToday = earnings?.totalTripsToday ?? earnings?.completedToday ?? 0;
+
+  // Filter only today's trips
+  const todayTrips = useMemo(() => {
+    const rawList =
+      Array.isArray(earnings?.recentEarnings) && earnings.recentEarnings.length > 0
+        ? earnings.recentEarnings
+        : Array.isArray(earnings?.trips)
+        ? earnings.trips
+        : [];
+    const now = new Date();
+    return rawList
+      .filter((trip) => {
+        if (!trip?.createdAt) return false;
+        const d = new Date(trip.createdAt);
+        if (isNaN(d.getTime())) return false;
+        return (
+          d.getDate() === now.getDate() &&
+          d.getMonth() === now.getMonth() &&
+          d.getFullYear() === now.getFullYear()
+        );
+      })
+      .sort(
+        (a, b) =>
+          new Date(b?.createdAt ?? 0).getTime() -
+          new Date(a?.createdAt ?? 0).getTime()
+      );
+  }, [earnings]);
 
   const avatarUrl = user?.profileImage || user?.avatar || user?.avatarUrl;
 
+  // Build virtualized list items
+  const listData = useMemo<ProfileListItem[]>(() => {
+    const items: ProfileListItem[] = [
+      { type: "profile_header", id: "profile_header" },
+      { type: "role_badge", id: "role_badge" },
+      { type: "today_earnings_card", id: "today_earnings_card" },
+      {
+        type: "today_trips_section_header",
+        id: "today_trips_section_header",
+        count: todayTrips.length,
+      },
+    ];
+
+    if (todayTrips.length === 0) {
+      items.push({ type: "today_trips_empty", id: "today_trips_empty" });
+    } else {
+      const len = todayTrips.length;
+      todayTrips.forEach((trip, idx) => {
+        items.push({
+          type: "today_trip_item",
+          id: trip.id || `today-trip-${idx}`,
+          trip,
+          isFirst: idx === 0,
+          isLast: idx === len - 1,
+        });
+      });
+    }
+
+    items.push({
+      type: "view_all_earnings_banner",
+      id: "view_all_earnings_banner",
+    });
+    items.push({ type: "support_section", id: "support_section" });
+    items.push({ type: "account_section", id: "account_section" });
+
+    return items;
+  }, [todayTrips]);
+
+  const renderItem = useCallback(
+    ({ item }: { item: ProfileListItem }) => {
+      switch (item.type) {
+        case "profile_header":
+          return (
+            <UserProfile
+              name={user?.name || "Rider Partner"}
+              username={user?.phone || "Delivery Executive"}
+              avatar={avatarUrl}
+              onEditPress={() => setEditModalVisible(true)}
+            />
+          );
+
+        case "role_badge":
+          return <ProfileRoleCard />;
+
+        case "today_earnings_card":
+          return (
+            <ProfileTodayEarningsCard
+              todayEarnings={todayEarnings}
+              tripsToday={tripsToday}
+              isLoading={isEarningsLoading}
+            />
+          );
+
+        case "today_trips_section_header":
+          return <TodayTripsHeader count={item.count} />;
+
+        case "today_trip_item":
+          return (
+            <ProfileTodayTripRow
+              trip={item.trip}
+              isFirst={item.isFirst}
+              isLast={item.isLast}
+            />
+          );
+
+        case "today_trips_empty":
+          return <ProfileTodayEmptyState />;
+
+        case "view_all_earnings_banner":
+          return <ProfileAllEarningsBanner />;
+
+        case "support_section":
+          return <ProfileSupportSection />;
+
+        case "account_section":
+          return (
+            <ProfileAccountSection
+              onLogout={handleLogout}
+              onDeleteAccount={handleDeleteAccount}
+              isDeleting={deleteAccountMutation.isPending}
+            />
+          );
+
+        default:
+          return null;
+      }
+    },
+    [
+      user,
+      avatarUrl,
+      todayEarnings,
+      tripsToday,
+      isEarningsLoading,
+      handleLogout,
+      handleDeleteAccount,
+      deleteAccountMutation.isPending,
+    ]
+  );
+
+  const getItemType = useCallback((item: ProfileListItem) => item.type, []);
+  const keyExtractor = useCallback((item: ProfileListItem) => item.id, []);
+
+  const contentContainerStyle = useMemo(
+    () => ({
+      paddingBottom: bottomPadding,
+    }),
+    [bottomPadding]
+  );
+
   return (
     <Screen safeArea={["top"]}>
-      <ScrollView
-        contentContainerStyle={[styles.container, { paddingBottom: bottomPadding }]}
+      <FlashList
+        data={listData}
+        renderItem={renderItem}
+        keyExtractor={keyExtractor}
+        getItemType={getItemType}
+        contentContainerStyle={contentContainerStyle}
         showsVerticalScrollIndicator={false}
-      >
-        <UserProfile
-          name={user?.name || "Rider Partner"}
-          username={user?.phone || "Delivery Executive"}
-          avatar={avatarUrl}
-          onEditPress={() => setEditModalVisible(true)}
-        />
-
-        {/* Rider Status Badge */}
-        <View style={styles.roleCard}>
-          <View style={styles.roleIconBox}>
-            <Ionicons name="shield-checkmark" size={22} color={theme.colors.primary[500]} />
-          </View>
-          <View style={styles.roleInfo}>
-            <Text style={styles.roleTitle}>Verified Delivery Partner</Text>
-            <Text style={styles.roleSub}>Hungrilla Express Fleet</Text>
-          </View>
-        </View>
-
-        {/* Earnings History */}
-        <Text style={styles.sectionTitle}>Earnings History</Text>
-        <EarningHistory />
-
-        {/* Support */}
-        <Text style={styles.sectionTitle}>Support & Legal</Text>
-        <View style={styles.menuCard}>
-          <Pressable
-            style={({ pressed }) => [styles.menuRow, pressed && styles.pressedRow]}
-            onPress={() => router.push("/support")}
-          >
-            <View style={styles.rowLeft}>
-              <View style={styles.iconCircle}>
-                <Ionicons name="help-circle-outline" size={18} color={theme.colors.text.primary} />
-              </View>
-              <Text style={styles.rowTitle}>Rider Help & Support</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color="#A1A1AA" />
-          </Pressable>
-        </View>
-
-        {/* Account Actions */}
-        <Text style={styles.sectionTitle}>Account Actions</Text>
-        <View style={styles.menuCard}>
-          <Pressable
-            style={({ pressed }) => [styles.menuRow, pressed && styles.pressedRow]}
-            onPress={handleLogout}
-          >
-            <View style={styles.rowLeft}>
-              <View style={[styles.iconCircle, styles.logoutCircle]}>
-                <Ionicons name="log-out-outline" size={18} color="#EF4444" />
-              </View>
-              <Text style={[styles.rowTitle, styles.logoutText]}>Log Out</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color="#A1A1AA" />
-          </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [styles.menuRow, pressed && styles.pressedRow]}
-            onPress={handleDeleteAccount}
-            disabled={deleteAccountMutation.isPending}
-          >
-            <View style={styles.rowLeft}>
-              <View style={[styles.iconCircle, styles.logoutCircle]}>
-                <Ionicons name="trash-outline" size={18} color="#DC2626" />
-              </View>
-              <Text style={[styles.rowTitle, { color: "#DC2626" }]}>
-                {deleteAccountMutation.isPending ? "Deleting Account..." : "Delete Account (Permanently)"}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color="#A1A1AA" />
-          </Pressable>
-        </View>
-      </ScrollView>
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[theme.colors.primary[500]]}
+            tintColor={theme.colors.primary[500]}
+          />
+        }
+      />
 
       {/* Edit Profile Modal */}
       {user && (
@@ -154,94 +277,3 @@ export default function RiderProfileScreen() {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    paddingBottom: theme.spacing[10],
-  },
-  roleCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: theme.colors.surface.primary,
-    marginHorizontal: theme.layout.screenPadding,
-    marginTop: theme.spacing[3],
-    marginBottom: theme.spacing[2],
-    padding: theme.spacing[3],
-    borderRadius: theme.radius.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.border.light,
-    gap: 12,
-  },
-  roleIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: theme.colors.primary[50],
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  roleInfo: {
-    flex: 1,
-  },
-  roleTitle: {
-    fontSize: 14,
-    fontFamily: theme.typography.family.semiBold,
-    color: theme.colors.text.primary,
-  },
-  roleSub: {
-    fontSize: 12,
-    fontFamily: theme.typography.family.regular,
-    color: theme.colors.text.secondary,
-    marginTop: 2,
-  },
-  sectionTitle: {
-    marginTop: 18,
-    marginBottom: 6,
-    paddingHorizontal: theme.layout.screenPadding,
-    fontFamily: theme.typography.family.bold,
-    fontSize: 11,
-    color: theme.colors.text.secondary,
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-  },
-  menuCard: {
-    backgroundColor: theme.colors.surface.primary,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border.light,
-  },
-  menuRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 14,
-    paddingHorizontal: theme.layout.screenPadding,
-  },
-  rowLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  iconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#F4F4F5",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  logoutCircle: {
-    backgroundColor: "#FEF2F2",
-  },
-  rowTitle: {
-    fontFamily: theme.typography.family.medium,
-    fontSize: 14,
-    color: theme.colors.text.primary,
-  },
-  logoutText: {
-    color: "#EF4444",
-  },
-  pressedRow: {
-    backgroundColor: "#F4F4F5",
-  },
-});

@@ -2,12 +2,14 @@ import React, { useState } from "react";
 import {
   ActivityIndicator,
   Modal,
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
 import Ionicons from "@react-native-vector-icons/ionicons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { theme } from "@/themes";
 
 export interface BreakDutyModalProps {
@@ -23,6 +25,8 @@ export default function BreakDutyModal({
   onStartBreak,
   isPending = false,
 }: BreakDutyModalProps) {
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(insets.bottom, 16);
   const [breakDuration, setBreakDuration] = useState<number>(15);
   const [breakReason, setBreakReason] = useState<"tea" | "lunch" | "rest">("tea");
 
@@ -31,9 +35,16 @@ export default function BreakDutyModal({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
       <View style={styles.modalOverlay}>
-        <View style={styles.modalSheet}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={[styles.modalSheet, { paddingBottom: bottomPadding + 12 }]}>
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleRow}>
               <Ionicons name="cafe" size={20} color="#D97706" />

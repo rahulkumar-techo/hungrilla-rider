@@ -13,7 +13,6 @@ import {
   useUnassignOrder,
 } from "@/hooks/rider";
 import { useUserStore } from "@/store/user.store";
-import { useRiderSocket } from "@/hooks/useRiderSocket";
 import { IncidentType, TimelineStep } from "./index";
 import { formatTime } from "@/rider.utils";
 

@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,7 +14,6 @@ import {
 } from "react-native";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import Animated, {
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -41,8 +39,6 @@ export default function CashDepositModal({
   isPending = false,
 }: CashDepositModalProps) {
   const insets = useSafeAreaInsets();
-  const [mounted, setMounted] = useState(visible);
-
   const [depositAmount, setDepositAmount] = useState(defaultAmount);
   const [depositMethod, setDepositMethod] = useState<"upi" | "cash_drop" | "bank_transfer">("upi");
   const [depositTxnRef, setDepositTxnRef] = useState("");
@@ -53,37 +49,22 @@ export default function CashDepositModal({
   // Smooth UI-thread keyboard tracking
   const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
 
-  useEffect(() => {
-    if (visible) {
-      setMounted(true);
-      setDepositAmount(defaultAmount);
-      translateY.value = 600;
-      backdropOpacity.value = 0;
-
-      translateY.value = withSpring(0, {
-        damping: 22,
-        stiffness: 220,
-        mass: 0.8,
-      });
-      backdropOpacity.value = withTiming(1, { duration: 200 });
-    } else if (mounted) {
-      Keyboard.dismiss();
-      backdropOpacity.value = withTiming(0, { duration: 160 });
-      translateY.value = withTiming(600, { duration: 180 }, (finished) => {
-        if (finished) {
-          runOnJS(setMounted)(false);
-        }
-      });
-    }
-  }, [visible, defaultAmount]);
+  const handleShow = () => {
+    setDepositAmount(defaultAmount);
+    translateY.value = withSpring(0, {
+      damping: 22,
+      stiffness: 220,
+      mass: 0.8,
+    });
+    backdropOpacity.value = withTiming(1, { duration: 200 });
+  };
 
   const handleClose = () => {
     Keyboard.dismiss();
     backdropOpacity.value = withTiming(0, { duration: 160 });
     translateY.value = withTiming(600, { duration: 180 }, (finished) => {
       if (finished) {
-        runOnJS(setMounted)(false);
-        runOnJS(onClose)();
+        onClose();
       }
     });
   };
@@ -112,18 +93,15 @@ export default function CashDepositModal({
     };
   });
 
-  if (!mounted) {
-    return null;
-  }
-
   const bottomPadding = Math.max(insets.bottom, 16) + 12;
 
   return (
     <Modal
-      visible={mounted}
+      visible={visible}
       transparent
       animationType="none"
       onRequestClose={handleClose}
+      onShow={handleShow}
       statusBarTranslucent
     >
       <TouchableWithoutFeedback onPress={Keyboard.dismiss}>

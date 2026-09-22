@@ -7,14 +7,18 @@ import { useRiderNotification } from "../hooks/useRiderNotification";
 
 interface Props {
   title: string;
+  showBack?: boolean;
   showMenuIcon?: boolean;
   notificationCount?: number;
+  onBack?: () => void;
 }
 
 export default function RiderHeader({
   title,
+  showBack = false,
   showMenuIcon = false,
   notificationCount,
+  onBack,
 }: Props) {
   const { unreadCount } = useRiderNotification(1, 100);
   const displayCount = notificationCount !== undefined ? notificationCount : unreadCount;
@@ -22,11 +26,19 @@ export default function RiderHeader({
   return (
     <View style={styles.header}>
       <View style={styles.left}>
-        {showMenuIcon && (
+        {showBack ? (
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={onBack || (() => router.back())}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="arrow-back" size={24} color="#1F2937" />
+          </TouchableOpacity>
+        ) : showMenuIcon ? (
           <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
             <Ionicons name="menu-outline" size={24} color="#1F2937" />
           </TouchableOpacity>
-        )}
+        ) : null}
         <Text style={styles.title}>{title}</Text>
       </View>
 

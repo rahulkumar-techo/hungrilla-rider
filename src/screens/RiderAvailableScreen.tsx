@@ -1,50 +1,49 @@
-import React, { useCallback, useMemo } from "react";
+import Ionicons from "@react-native-vector-icons/ionicons";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FlatList,
   RefreshControl,
   StyleSheet,
   Text,
+  Vibration,
   View,
 } from "react-native";
-import Ionicons from "@react-native-vector-icons/ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Screen from "@/components/layout/Screen";
-import { theme } from "@/themes";
+import { useBroadcastOffersQuery } from "@/hooks/rider/useRiderBroadcast";
+import { useNotificationStore } from "@/services/push-notification/store";
+import soundService from "@/services/sound.service";
+import { useBroadcastStore } from "@/store/broadcast.store";
 import { useUserStore } from "@/store/user.store";
-import RiderHeader from "../components/RiderHeader";
+import { theme } from "@/themes";
+import { BroadcastOfferItem } from "@/api/rider-api.type";
+import { BroadcastOrderData, RiderBroadcastPayload } from "@/utils/socketEvents";
 import BroadcastOrderCard from "../components/BroadcastOrderCard";
 import LiveBlink from "../components/LiveBlink";
+import RiderHeader from "../components/RiderHeader";
 import { useRiderSocket } from "../hooks/useRiderSocket";
-import { useBroadcastOffersQuery } from "@/hooks/rider/useRiderBroadcast";
-import { useBroadcastStore } from "@/store/broadcast.store";
-import { useNotificationStore } from "@/services/push-notification/store";
-import { RiderBroadcastPayload } from "@/utils/socketEvents";
 
 const TAB_BAR_HEIGHT = 64;
 
-/**
- * RiderAvailableScreen
- *
- * Real-time Available Offers Screen for Delivery Partners.
- * - Subscribes to live `rider:broadcast` events via Socket.IO
- * - Supports one-tap Accept (`POST /orders/:id/accept-broadcast`)
- * - Supports one-tap Reject (`POST /orders/:id/reject-broadcast`)
- * - REST fallback polling (`GET /orders/broadcasts`) via Pull-to-Refresh
- */
 export default function RiderAvailableScreen() {
   const user = useUserStore((state) => state.user);
   const isOnline = user?.isOnline ?? false;
   const { bottom: safeBottom } = useSafeAreaInsets();
   const bottomPadding = Math.max(safeBottom, 16) + TAB_BAR_HEIGHT + 24;
 
-  const { broadcastOffers, acceptOffer, declineOffer } = useRiderSocket();
+  const { acceptOffer, declineOffer } = useRiderSocket();
   const storeOffers = useBroadcastStore((state) => state.broadcastOffers);
-  const declinedOrderIds = useBroadcastStore((state) => state.declinedOrderIds);
   const highlightOrderId = useNotificationStore((state) => state.highlightOrderId);
 
   // REST polling fallback
   const { data: restBroadcasts, refetch: refetchBroadcasts, isRefetching } = useBroadcastOffersQuery(isOnline);
+
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const interval = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(interval);
+  }, []);
 
   // Combine Live Store offers (Socket + Push) and REST fallback offers
   const allOffers: RiderBroadcastPayload[] = useMemo(() => {
@@ -53,15 +52,15 @@ export default function RiderAvailableScreen() {
     const combinedMap = new Map<string, RiderBroadcastPayload>();
 
     // 1. Process REST fallback offers
-    const rawList = Array.isArray(restBroadcasts?.broadcasts)
+    const rawList: BroadcastOfferItem[] = Array.isArray(restBroadcasts?.broadcasts)
       ? restBroadcasts.broadcasts
       : Array.isArray((restBroadcasts as any)?.data)
-      ? (restBroadcasts as any).data
-      : Array.isArray(restBroadcasts)
-      ? restBroadcasts
-      : [];
+        ? (restBroadcasts as any).data
+        : Array.isArray(restBroadcasts)
+          ? (restBroadcasts as any)
+          : [];
 
-    for (const b of rawList as any[]) {
+    for (const b of rawList) {
       if (!b) continue;
       const orderObj = b.order || b;
       const orderId = String(orderObj?.id || orderObj?._id || b?.orderId || b?.id || "");
@@ -70,44 +69,141 @@ export default function RiderAvailableScreen() {
       const expTime = b.expiresAt
         ? new Date(b.expiresAt).getTime()
         : orderObj?.broadcastExpiresAt
-        ? new Date(orderObj.broadcastExpiresAt).getTime()
-        : Date.now() + 30000;
+          ? new Date(orderObj.broadcastExpiresAt).getTime()
+          : 0;
+
+      // Filter out already expired offers
+      if (expTime > 0 && expTime <= now) continue;
+
+      const validExpTime = expTime > now ? expTime : now + 30000;
+
+      const mappedOrder: BroadcastOrderData = {
+        id: orderId,
+        userId: b.userId ?? orderObj.userId,
+        customerName: b.customerName ?? orderObj.customerName,
+        customerPhone: b.customerPhone ?? orderObj.customerPhone,
+        customerLocation: b.customerLocation ?? orderObj.customerLocation,
+        items: b.items ?? orderObj.items ?? [],
+        subtotal: Number(b.subtotal ?? orderObj.subtotal ?? 0),
+        deliveryCharge: Number(b.deliveryCharge ?? orderObj.deliveryCharge ?? 0),
+        totalAmount: Number(b.totalAmount ?? orderObj.totalAmount ?? 0),
+        couponCode: b.couponCode ?? orderObj.couponCode ?? null,
+        discountAmount: Number(b.discountAmount ?? orderObj.discountAmount ?? 0),
+        deliveryAddress: b.deliveryAddress || orderObj.deliveryAddress || "",
+        pinCode: b.pinCode || orderObj.pinCode || "",
+        paymentMethod: b.paymentMethod || orderObj.paymentMethod || "online",
+        paymentStatus: b.paymentStatus || orderObj.paymentStatus || "",
+        orderStatus: b.orderStatus || orderObj.orderStatus || "broadcast",
+        restaurantId: b.restaurantId || orderObj.restaurantId || "",
+        restaurantName: b.restaurantName || orderObj.restaurantName || "",
+        restaurantAddress: b.restaurantAddress || orderObj.restaurantAddress || "",
+        restaurantPhone: b.restaurantPhone || orderObj.restaurantPhone,
+        restaurantLocation: b.restaurantLocation || orderObj.restaurantLocation,
+        createdAt: b.createdAt || orderObj.createdAt,
+        updatedAt: b.updatedAt || orderObj.updatedAt,
+        estimatedReadyAt: b.estimatedReadyAt || orderObj.estimatedReadyAt || null,
+        preparingStartedAt: b.preparingStartedAt || orderObj.preparingStartedAt || null,
+        etaExtensionsCount: b.etaExtensionsCount ?? orderObj.etaExtensionsCount ?? 0,
+        broadcastExpiresAt: validExpTime,
+        broadcastRadiusKm: b.radiusKm ?? b.distanceKm ?? orderObj.broadcastRadiusKm ?? 2,
+        offerDistanceKm: b.offerDistanceKm ?? b.distanceKm ?? b.radiusKm ?? orderObj.offerDistanceKm ?? 2,
+        riderFee: Number(b.riderFee ?? orderObj.riderFee ?? 45),
+      };
 
       combinedMap.set(orderId, {
-        order: {
-          id: orderId,
-          orderStatus: orderObj.orderStatus || "broadcast",
-          restaurantId: orderObj.restaurantId || "",
-          deliveryAddress: orderObj.deliveryAddress || "Customer address",
-          pinCode: orderObj.pinCode || "",
-          totalAmount: orderObj.totalAmount || 0,
-          riderFee: orderObj.riderFee ?? b.estimatedEarnings ?? 45,
-          deliveryCharge: orderObj.deliveryCharge || 0,
-          paymentMethod: orderObj.paymentMethod || "online",
-          broadcastExpiresAt: expTime,
-          broadcastRadiusKm: b.distanceKm ?? orderObj.broadcastRadiusKm ?? 2,
-          offerDistanceKm: b.distanceKm ?? orderObj.offerDistanceKm ?? 2,
-        },
-        expiresAt: expTime,
-        radiusKm: b.distanceKm ?? orderObj.broadcastRadiusKm ?? 2,
+        ...b,
+        order: mappedOrder,
+        expiresAt: validExpTime,
+        radiusKm: b.distanceKm ?? b.radiusKm ?? orderObj.broadcastRadiusKm ?? 2,
       });
     }
 
-    // 2. Add Live Store offers (overrides / adds realtime socket and push broadcast offers)
+    // 2. Add Live Store offers (Socket and Push broadcast offers) without overwriting rich REST data
     const validStoreOffers = storeOffers.filter((o) => {
       const id = String(o.order?.id || (o as any)?.id || (o as any)?.orderId || "");
-      return id && !useBroadcastStore.getState().isDeclined(id);
+      const expTime =
+        o.expiresAt ||
+        (o.order?.broadcastExpiresAt ? new Date(o.order.broadcastExpiresAt).getTime() : 0);
+      return id && !useBroadcastStore.getState().isDeclined(id) && (expTime === 0 || expTime > now);
     });
 
     for (const offer of validStoreOffers) {
       const id = String(offer.order?.id || (offer as any)?.id || (offer as any)?.orderId || "");
-      if (id) {
+      if (!id) continue;
+
+      const existingRest = combinedMap.get(id);
+      if (existingRest) {
+        const existingOrder: any = existingRest.order || existingRest;
+        const offerOrder: any = offer.order || offer;
+
+        combinedMap.set(id, {
+          ...offer,
+          ...existingRest,
+          order: {
+            ...offerOrder,
+            ...existingOrder,
+            id,
+            restaurantName: existingOrder.restaurantName || offerOrder.restaurantName || "",
+            restaurantAddress: existingOrder.restaurantAddress || offerOrder.restaurantAddress || "",
+            deliveryAddress: existingOrder.deliveryAddress || offerOrder.deliveryAddress || "",
+            pinCode: existingOrder.pinCode || offerOrder.pinCode || "",
+            paymentMethod: existingOrder.paymentMethod || offerOrder.paymentMethod || "",
+            totalAmount: existingOrder.totalAmount ?? offerOrder.totalAmount ?? 0,
+            subtotal: existingOrder.subtotal ?? offerOrder.subtotal ?? 0,
+            deliveryCharge: existingOrder.deliveryCharge ?? offerOrder.deliveryCharge ?? 0,
+            riderFee: existingOrder.riderFee ?? offerOrder.riderFee ?? 45,
+            items: existingOrder.items || offerOrder.items || [],
+            estimatedReadyAt: existingOrder.estimatedReadyAt || offerOrder.estimatedReadyAt,
+            preparingStartedAt: existingOrder.preparingStartedAt || offerOrder.preparingStartedAt,
+            customerLocation: existingOrder.customerLocation || offerOrder.customerLocation,
+            restaurantLocation: existingOrder.restaurantLocation || offerOrder.restaurantLocation,
+            broadcastExpiresAt: existingRest.expiresAt || offer.expiresAt,
+          },
+          expiresAt: existingRest.expiresAt || offer.expiresAt,
+          radiusKm: existingRest.radiusKm ?? offer.radiusKm ?? 2,
+        });
+      } else {
         combinedMap.set(id, offer);
       }
     }
 
     return Array.from(combinedMap.values());
-  }, [isOnline, storeOffers, restBroadcasts, declinedOrderIds]);
+  }, [isOnline, storeOffers, restBroadcasts, now]);
+
+  // Log actual broadcast response data in formatted JSON
+  useEffect(() => {
+    if (restBroadcasts) {
+      console.log(
+        "[RiderAvailableScreen REST BROADCASTS]:\n",
+        JSON.stringify(restBroadcasts, null, 2)
+      );
+    }
+  }, [restBroadcasts]);
+
+  useEffect(() => {
+    if (allOffers.length > 0) {
+      console.log(
+        "[RiderAvailableScreen COMBINED ALL OFFERS]:\n",
+        JSON.stringify(allOffers, null, 2)
+      );
+    }
+  }, [allOffers]);
+
+  // Centralized alert sound when active offers are available on screen
+  useEffect(() => {
+    if (allOffers.length > 0 && isOnline) {
+      soundService.playLoop("alert");
+      Vibration.vibrate([500, 500], true);
+    } else {
+      soundService.stop("alert");
+      Vibration.cancel();
+    }
+
+    return () => {
+      soundService.stop("alert");
+      Vibration.cancel();
+    };
+  }, [allOffers.length, isOnline]);
 
   const handleDecline = useCallback(
     (orderId: string) => {
@@ -119,6 +215,28 @@ export default function RiderAvailableScreen() {
   const handleExpire = useCallback((orderId: string) => {
     useBroadcastStore.getState().removeBroadcastOffer(orderId);
   }, []);
+
+  const keyExtractor = useCallback(
+    (item: RiderBroadcastPayload, index: number) =>
+      item.order?.id || (item as any)?.id || String(index),
+    []
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: RiderBroadcastPayload }) => {
+      const itemId = String(item.order?.id || (item as any)?.id || (item as any)?.orderId || "");
+      return (
+        <BroadcastOrderCard
+          data={item}
+          onAccept={acceptOffer}
+          onDecline={handleDecline}
+          onExpire={handleExpire}
+          isHighlighted={!!highlightOrderId && itemId === String(highlightOrderId)}
+        />
+      );
+    },
+    [acceptOffer, handleDecline, handleExpire, highlightOrderId]
+  );
 
   return (
     <Screen safeArea={["top"]}>
@@ -169,19 +287,8 @@ export default function RiderAvailableScreen() {
         // List of Broadcast Offer Cards
         <FlatList
           data={allOffers}
-          keyExtractor={(item, index) => item.order?.id || (item as any)?.id || String(index)}
-          renderItem={({ item }) => {
-            const itemId = String(item.order?.id || (item as any)?.id || (item as any)?.orderId || "");
-            return (
-              <BroadcastOrderCard
-                data={item}
-                onAccept={acceptOffer}
-                onDecline={handleDecline}
-                onExpire={handleExpire}
-                isHighlighted={!!highlightOrderId && itemId === String(highlightOrderId)}
-              />
-            );
-          }}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
           contentContainerStyle={[
             styles.listContainer,
             { paddingBottom: bottomPadding },

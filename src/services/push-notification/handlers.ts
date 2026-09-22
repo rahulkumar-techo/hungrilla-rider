@@ -1,10 +1,10 @@
-import { router } from "expo-router";
 import { queryClient } from "@/api/query-client";
 import { broadcastsKeys } from "@/hooks/rider/useRiderBroadcast";
 import { useBroadcastStore } from "@/store/broadcast.store";
+import { RiderBroadcastPayload } from "@/utils/socketEvents";
+import { router } from "expo-router";
 import { useNotificationStore } from "./store";
 import { NavigationContext, StandardNotificationData } from "./types";
-import { RiderBroadcastPayload } from "@/utils/socketEvents";
 
 /**
  * Handles order broadcast notification:
@@ -45,19 +45,23 @@ export function handleOrderBroadcast(
   // 3. Construct and seed live broadcast payload into store
   if (orderId && context.isOnline) {
     const offer: RiderBroadcastPayload = {
+      ...(data as any),
       order: {
         id: orderId,
         orderStatus: "broadcast",
         restaurantId: data.restaurantId || "",
-        deliveryAddress: data.deliveryAddress || body || "Customer delivery address",
+        restaurantName: data.restaurantName || "",
+        restaurantAddress: data.restaurantAddress || "",
+        deliveryAddress: data.deliveryAddress || "",
         pinCode: data.pinCode || "",
         totalAmount: data.totalAmount ?? (data.amount || 0),
         riderFee: data.riderFee ?? 45,
         deliveryCharge: data.deliveryCharge ?? 0,
-        paymentMethod: data.paymentMethod || "online",
+        paymentMethod: data.paymentMethod || "",
         broadcastExpiresAt: Date.now() + 30000,
         broadcastRadiusKm: data.radiusKm || 5,
         offerDistanceKm: data.distanceKm || 2,
+        ...(data as any),
       },
       expiresAt: Date.now() + 30000,
       radiusKm: data.radiusKm || 5,
@@ -126,7 +130,7 @@ export function handlePayout(
   try {
     queryClient.invalidateQueries({ queryKey: ["earnings"] });
     queryClient.invalidateQueries({ queryKey: ["payouts"] });
-  } catch {}
+  } catch { }
 
   router.push("/(tabs)/done" as any);
 }

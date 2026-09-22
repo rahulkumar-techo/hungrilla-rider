@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { Image, StyleSheet, Text, View, TouchableOpacity } from "react-native";
 
@@ -19,11 +19,7 @@ export default function UserProfile({
     username,
     onEditPress,
 }: UserProfileProps) {
-    const [imgError, setImgError] = React.useState(false);
-
-    React.useEffect(() => {
-        setImgError(false);
-    }, [avatar]);
+    const [imgError, setImgError] = useState(false);
 
     const imageUri = !imgError && avatar && avatar.trim().length > 5
         ? avatar
@@ -33,6 +29,7 @@ export default function UserProfile({
         <View style={styles.container}>
             <View style={styles.avatarWrapper}>
                 <Image
+                    key={avatar}
                     source={{ uri: imageUri }}
                     style={styles.avatar}
                     onError={() => setImgError(true)}

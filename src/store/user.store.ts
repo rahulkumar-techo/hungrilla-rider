@@ -72,14 +72,20 @@ function mapApiUserToStoreUser(apiUser: any): User {
 }
 
 function isNetworkFailure(error: unknown): boolean {
-  return isAxiosError(error) && (!error.response || error.code === "ECONNABORTED");
+  if (isAxiosError(error)) {
+    return !error.response || error.code === "ECONNABORTED" || error.code === "ERR_NETWORK" || (error.response?.status ? error.response.status >= 500 : true);
+  }
+  return false;
 }
 
 export const useUserStore = create<UserState>()((set, get) => ({
   ...initialState,
 
   login: async (tokens, user) => {
-    await secureStorage.setTokens(tokens);
+    await Promise.all([
+      secureStorage.setTokens(tokens),
+      secureStorage.setUser(user),
+    ]);
     authSession.setToken(tokens.accessToken);
     connectSocket(tokens.accessToken);
     set({
@@ -93,7 +99,10 @@ export const useUserStore = create<UserState>()((set, get) => ({
     setLoggingOut(true);
     try {
       disconnectSocket();
-      await secureStorage.removeTokens();
+      await Promise.all([
+        secureStorage.removeTokens(),
+        secureStorage.removeUser(),
+      ]);
       authSession.clear();
       queryClient.clear();
       set({ ...initialState, isHydrated: true });
@@ -109,6 +118,7 @@ export const useUserStore = create<UserState>()((set, get) => ({
   },
 
   setUser: (user: User) => {
+    secureStorage.setUser(user).catch(() => {});
     set({ user });
   },
 
@@ -124,23 +134,39 @@ export const useUserStore = create<UserState>()((set, get) => ({
     set({ isLoading: true });
 
     try {
-      const stored = await secureStorage.getTokens();
+      const [storedTokens, storedUser] = await Promise.all([
+        secureStorage.getTokens(),
+        secureStorage.getUser(),
+      ]);
 
-      if (!stored?.accessToken) {
+      if (!storedTokens?.accessToken) {
         set({ ...initialState, isHydrated: true });
         return;
       }
 
-      authSession.setToken(stored.accessToken);
-      connectSocket(stored.accessToken);
-      set({ accessToken: stored.accessToken, isAuthenticated: true });
+      authSession.setToken(storedTokens.accessToken);
+      connectSocket(storedTokens.accessToken);
 
+      // Hydrate stored user immediately so UI and role checks pass while offline
+      set({
+        accessToken: storedTokens.accessToken,
+        isAuthenticated: true,
+        user: storedUser || null,
+      });
+
+      // Try fetching fresh profile from server
       const res = await authApi.me();
       const userObj = res.user || (res as any);
-      set({ user: mapApiUserToStoreUser(userObj), isAuthenticated: true });
+      const mappedUser = mapApiUserToStoreUser(userObj);
+      await secureStorage.setUser(mappedUser);
+      set({ user: mappedUser, isAuthenticated: true });
     } catch (error) {
       if (!isNetworkFailure(error)) {
-        set({ ...initialState, isHydrated: true });
+        const status = (error as any)?.response?.status;
+        if (status === 401 || status === 403) {
+          await Promise.all([secureStorage.removeTokens(), secureStorage.removeUser()]);
+          set({ ...initialState, isHydrated: true });
+        }
       }
     } finally {
       set({ isLoading: false, isHydrated: true });
@@ -151,6 +177,7 @@ export const useUserStore = create<UserState>()((set, get) => ({
     const current = get().user;
     if (!current) return;
     const updated = { ...current, ...updates };
+    secureStorage.setUser(updated).catch(() => {});
     set({ user: updated });
   },
 

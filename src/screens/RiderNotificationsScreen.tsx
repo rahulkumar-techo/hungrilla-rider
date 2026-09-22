@@ -6,10 +6,11 @@ import Screen from "@/components/layout/Screen";
 import { useRiderNotification } from "../hooks/useRiderNotification";
 import { RiderNotificationItem } from "../api/rider-api.type";
 import RiderNotificationsHeader from "../components/rider-notification/RiderNotificationsHeader";
-import RiderNotificationFilterPills, {
+import {
+  RiderNotificationFilterPills,
   NotificationFilterType,
 } from "../components/rider-notification/RiderNotificationFilterPills";
-import RiderNotificationsList from "../components/rider-notification/RiderNotificationsList";
+import { RiderNotificationsList } from "../components/rider-notification/RiderNotificationsList";
 import RiderNotificationsSkeleton from "../components/rider-notification/RiderNotificationsSkeleton";
 import { useTransitionLock } from "@/hooks/native-performace/useTransitionLock";
 
@@ -31,10 +32,6 @@ export default function RiderNotificationsScreen() {
     markAllAsRead,
     isMarkingAllRead,
   } = useRiderNotification(1, 100, { enabled: isReady });
-
-  if (!isReady) {
-    return <RiderNotificationsSkeleton />;
-  }
 
   const readCount = useMemo(
     () => Math.max(0, notifications.length - unreadCount),
@@ -76,6 +73,10 @@ export default function RiderNotificationsScreen() {
     },
     [markAsRead]
   );
+
+  if (!isReady) {
+    return <RiderNotificationsSkeleton />;
+  }
 
   return (
     <Screen safeArea={["top"]}>

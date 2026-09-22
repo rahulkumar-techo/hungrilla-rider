@@ -9,7 +9,7 @@ interface RiderDoneMetricsGridProps {
   isLoading?: boolean;
 }
 
-export default function RiderDoneMetricsGrid({
+function RiderDoneMetricsGrid({
   totalLifetimeEarnings,
   totalCompletedTrips,
   isLoading = false,
@@ -86,3 +86,5 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 });
+
+export default React.memo(RiderDoneMetricsGrid);

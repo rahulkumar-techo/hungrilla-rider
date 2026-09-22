@@ -342,6 +342,7 @@ export const driverApi = {
      */
     async getBroadcasts(): Promise<BroadcastOffersResponse> {
         const response = await api.get<BroadcastOffersResponse>("/orders/broadcasts");
+        console.log("🔥 [API /orders/broadcasts RAW RESPONSE]:\n", JSON.stringify(response.data, null, 2));
         return response.data;
     },
 

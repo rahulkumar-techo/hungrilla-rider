@@ -11,7 +11,7 @@ interface RiderDoneEarningsHeroProps {
   isLoading?: boolean;
 }
 
-export default function RiderDoneEarningsHero({
+function RiderDoneEarningsHero({
   todayEarnings,
   completedToday,
   weekEarnings,
@@ -131,3 +131,5 @@ const styles = StyleSheet.create({
     marginHorizontal: 10,
   },
 });
+
+export default React.memo(RiderDoneEarningsHero);

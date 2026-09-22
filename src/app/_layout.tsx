@@ -15,11 +15,10 @@ import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 
 import { theme } from "@/themes";
 import soundService from "@/services/sound.service";
-import pushNotificationService, { flushPendingNotification } from "@/services/push-notification";
+import { pushNotificationService, flushPendingNotification } from "@/services/push-notification";
 import InAppNotificationBannerView from "@/components/InAppNotificationBanner";
 import BroadcastOrderCard from "@/components/BroadcastOrderCard";
 import { useSocketEvent } from "@/hooks/useSocket";
-import { api } from "@/api/client";
 import { driverApi } from "@/api/driver.api";
 import { screenTransition } from "@/lib/screenTransitions";
 import { enableScreens } from 'react-native-screens';
@@ -295,6 +294,7 @@ export default function RootLayout() {
                   <Stack.Screen name="(auth)" />
                   <Stack.Screen name="(tabs)" />
                   <Stack.Screen name="support" />
+                  <Stack.Screen name="earnings" />
                   <Stack.Screen name="notifications" />
                   <Stack.Screen name="activeOrderDetails" />
                   <Stack.Screen name="mapNavigation" />

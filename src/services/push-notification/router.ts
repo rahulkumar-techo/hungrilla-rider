@@ -8,7 +8,7 @@ import {
   handleSystemNotification,
 } from "./handlers";
 import { useNotificationStore } from "./store";
-import { NavigationContext, StandardNotificationData } from "./types";
+import { NavigationContext } from "./types";
 import { validateNotificationPayload } from "./validation";
 
 /**

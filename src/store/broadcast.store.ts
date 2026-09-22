@@ -32,19 +32,34 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     const orderId = offer?.order?.id || (offer as any)?.id || (offer as any)?.orderId;
     if (!orderId) return;
 
+    const expTime =
+      offer.expiresAt ||
+      (offer.order?.broadcastExpiresAt ? new Date(offer.order.broadcastExpiresAt).getTime() : 0);
+
+    // Reject offer if already expired
+    if (expTime > 0 && expTime <= Date.now()) {
+      return;
+    }
+
     // Clear any previous declined state on receiving a fresh offer
     get().undecline(orderId);
 
     set((state) => {
-      const existsIndex = state.broadcastOffers.findIndex(
+      const now = Date.now();
+      const nonExpired = state.broadcastOffers.filter((o) => {
+        const t = o.expiresAt || (o.order?.broadcastExpiresAt ? new Date(o.order.broadcastExpiresAt).getTime() : 0);
+        return t === 0 || t > now;
+      });
+
+      const existsIndex = nonExpired.findIndex(
         (o) => (o?.order?.id || (o as any)?.id || (o as any)?.orderId) === orderId
       );
       let updatedOffers: RiderBroadcastPayload[];
       if (existsIndex >= 0) {
-        updatedOffers = [...state.broadcastOffers];
+        updatedOffers = [...nonExpired];
         updatedOffers[existsIndex] = offer;
       } else {
-        updatedOffers = [offer, ...state.broadcastOffers];
+        updatedOffers = [offer, ...nonExpired];
       }
 
       return {
@@ -52,6 +67,14 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
         currentModalBroadcast: offer,
       };
     });
+
+    // Schedule auto-removal when expiresAt is reached
+    if (expTime > Date.now()) {
+      const msLeft = expTime - Date.now();
+      setTimeout(() => {
+        get().removeBroadcastOffer(orderId);
+      }, msLeft + 200);
+    }
   },
 
   removeBroadcastOffer: (orderId: string) => {
@@ -60,11 +83,34 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
       broadcastOffers: state.broadcastOffers.filter(
         (o) => (o?.order?.id || (o as any)?.id || (o as any)?.orderId) !== orderId
       ),
+      declinedOrderIds: {
+        ...state.declinedOrderIds,
+        [orderId]: Date.now(),
+      },
       currentModalBroadcast:
         (state.currentModalBroadcast?.order?.id || (state.currentModalBroadcast as any)?.id) === orderId
           ? null
           : state.currentModalBroadcast,
     }));
+
+    // Optimistically purge expired offer from React Query cache
+    try {
+      queryClient.setQueriesData({ queryKey: broadcastsKeys.all }, (old: any) => {
+        if (!old) return old;
+        if (Array.isArray(old.broadcasts)) {
+          return {
+            ...old,
+            broadcasts: old.broadcasts.filter(
+              (b: any) => (b.order?.id || b.id || b.orderId) !== orderId
+            ),
+          };
+        }
+        if (Array.isArray(old)) {
+          return old.filter((b: any) => (b.order?.id || b.id || b.orderId) !== orderId);
+        }
+        return old;
+      });
+    } catch {}
   },
 
   clearBroadcastOffers: () => {
@@ -122,19 +168,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     if (!orderId) return false;
     const timestamp = get().declinedOrderIds[orderId];
     if (!timestamp) return false;
-
-    // Check if TTL (60 seconds) has elapsed
-    const isExpired = Date.now() - timestamp > DECLINE_TTL_MS;
-    if (isExpired) {
-      // Remove expired order from memory
-      set((state) => {
-        const next = { ...state.declinedOrderIds };
-        delete next[orderId];
-        return { declinedOrderIds: next };
-      });
-      return false;
-    }
-    return true;
+    return Date.now() - timestamp <= DECLINE_TTL_MS;
   },
 
   undecline: (orderId: string) => {

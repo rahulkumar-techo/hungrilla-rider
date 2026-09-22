@@ -1,6 +1,7 @@
 import React from "react";
 import {
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -8,6 +9,7 @@ import {
   View,
 } from "react-native";
 import Ionicons from "@react-native-vector-icons/ionicons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GoalTier } from "@/api/rider-api.type";
 import { theme } from "@/themes";
 import GoalSummaryHeader from "./GoalSummaryHeader";
@@ -36,6 +38,9 @@ export default function GoalTiersModal({
   allTiers = [],
   date,
 }: GoalTiersModalProps) {
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(insets.bottom, 16);
+
   // Sort tiers ascending by target
   const sortedTiers = [...allTiers].sort((a, b) => a.target - b.target);
 
@@ -45,18 +50,25 @@ export default function GoalTiersModal({
       transparent
       animationType="slide"
       onRequestClose={onClose}
+      statusBarTranslucent
     >
       <View style={styles.modalOverlay}>
-        <View style={styles.modalSheet}>
+        {/* Backdrop Pressable */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+
+        <View style={[styles.modalSheet, { paddingBottom: bottomPadding + 10 }]}>
+          {/* Drag Handle */}
+          <View style={styles.dragHandle} />
+
           {/* Header */}
           <View style={styles.modalHeader}>
             <View style={styles.headerLeft}>
               <View style={styles.headerIconContainer}>
                 <Ionicons name="trophy" size={20} color="#FF6B00" />
               </View>
-              <View>
+              <View style={styles.headerTextWrapper}>
                 <Text style={styles.modalTitle}>Daily Incentive Goals</Text>
-                <Text style={styles.modalSub}>
+                <Text style={styles.modalSub} numberOfLines={2}>
                   {date ? `Goals for ${date}` : "Complete trips to unlock guaranteed cash bonuses"}
                 </Text>
               </View>
@@ -64,14 +76,15 @@ export default function GoalTiersModal({
             <TouchableOpacity
               onPress={onClose}
               style={styles.closeBtn}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
-              <Ionicons name="close" size={22} color="#6B7280" />
+              <Ionicons name="close" size={20} color="#6B7280" />
             </TouchableOpacity>
           </View>
 
           <ScrollView
             showsVerticalScrollIndicator={false}
+            bounces={false}
             contentContainerStyle={styles.scrollContent}
           >
             {/* Summary Highlight Card */}
@@ -151,20 +164,28 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: "85%",
-    paddingBottom: 20,
+    maxHeight: "88%",
+    paddingTop: 8,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.15,
     shadowRadius: 12,
     elevation: 20,
   },
+  dragHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#E5E7EB",
+    alignSelf: "center",
+    marginBottom: 8,
+  },
   modalHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingTop: 18,
+    paddingTop: 4,
     paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: "#F3F4F6",
@@ -174,6 +195,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flex: 1,
     marginRight: 10,
+  },
+  headerTextWrapper: {
+    flex: 1,
   },
   headerIconContainer: {
     width: 38,
@@ -206,7 +230,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 16,
-    paddingBottom: 10,
+    paddingBottom: 12,
   },
   sectionHeader: {
     marginBottom: 12,
@@ -250,7 +274,7 @@ const styles = StyleSheet.create({
   },
   modalFooter: {
     paddingHorizontal: 20,
-    paddingTop: 10,
+    paddingTop: 8,
   },
   closeActionBtn: {
     backgroundColor: "#FF6B00",

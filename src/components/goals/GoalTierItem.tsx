@@ -129,6 +129,7 @@ const styles = StyleSheet.create({
   },
   tierTargetCol: {
     flex: 1,
+    marginRight: 8,
   },
   tierBadgeRow: {
     flexDirection: "row",

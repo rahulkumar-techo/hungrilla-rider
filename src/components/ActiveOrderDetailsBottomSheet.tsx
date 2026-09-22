@@ -1,6 +1,5 @@
 import React, { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Linking,
   StyleSheet,
   Text,
@@ -81,17 +80,20 @@ const ActiveOrderDetailsBottomSheet = forwardRef<ActiveOrderDetailsBottomSheetRe
     // Handle GPS navigation + send location ping
     const handleNavigate = useCallback(() => {
       if (!order) return;
-      const lat = order.customerLocation?.lat ?? 23.35533;
-      const lng = order.customerLocation?.lng ?? 85.35984;
+      const lat = order.customerLocation?.lat;
+      const lng = order.customerLocation?.lng;
+      if (lat === undefined || lng === undefined) return;
 
-      updateLocationMutation.mutate({
-        orderId: order.id,
-        payload: {
-          lat: order.partnerCurrentLocation?.lat ?? 23.44244,
-          lng: order.partnerCurrentLocation?.lng ?? 85.426369,
-          updatedAt: new Date().toISOString(),
-        },
-      });
+      if (order.partnerCurrentLocation?.lat !== undefined && order.partnerCurrentLocation?.lng !== undefined) {
+        updateLocationMutation.mutate({
+          orderId: order.id,
+          payload: {
+            lat: order.partnerCurrentLocation.lat,
+            lng: order.partnerCurrentLocation.lng,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      }
 
       const url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
       Linking.openURL(url).catch(() => {});
@@ -113,13 +115,13 @@ const ActiveOrderDetailsBottomSheet = forwardRef<ActiveOrderDetailsBottomSheetRe
     const steps = useMemo(() => {
       if (!order) return [];
       return [
-        { title: "Order Accepted", time: formatTime(order.createdAt) || "10:20 AM" },
+        { title: "Order Accepted", time: formatTime(order.createdAt) },
         {
           title: "Reached Restaurant",
-          time: formatTime(order.preparingStartedAt) || formatTime(order.estimatedReadyAt) || "10:25 AM",
+          time: formatTime(order.preparingStartedAt) || formatTime(order.estimatedReadyAt),
         },
-        { title: "Order Picked Up (Out for Delivery)", time: formatTime(order.updatedAt) || "10:30 AM" },
-        { title: "Order Delivered to Customer", time: formatTime(order.deliveryVerificationVerifiedAt) || "" },
+        { title: "Order Picked Up (Out for Delivery)", time: formatTime(order.updatedAt) },
+        { title: "Order Delivered to Customer", time: formatTime(order.deliveryVerificationVerifiedAt) },
       ];
     }, [order]);
 
@@ -167,7 +169,7 @@ const ActiveOrderDetailsBottomSheet = forwardRef<ActiveOrderDetailsBottomSheetRe
     );
 
     const isCOD = order?.paymentMethod?.toLowerCase() === "cod";
-    const riderEarning = order?.riderFee ?? order?.deliveryCharge ?? 80;
+    const riderEarning = order?.riderFee ?? order?.deliveryCharge ?? 0;
 
     return (
       <BottomSheetModal
@@ -231,9 +233,11 @@ const ActiveOrderDetailsBottomSheet = forwardRef<ActiveOrderDetailsBottomSheetRe
                 <View style={styles.locationTexts}>
                   <Text style={styles.locationSub}>Pickup from Restaurant</Text>
                   <Text style={styles.locationTitle}>
-                    {order.items?.[0]?.restaurantId ? `Restaurant (${order.items[0].restaurantId})` : "The Restaurant"}
+                    {(order as any).restaurantName || (order.items?.[0]?.restaurantId ? `Restaurant (${order.items[0].restaurantId})` : "Restaurant")}
                   </Text>
-                  <Text style={styles.locationAddress}>Kitchen Ready & Packed</Text>
+                  {(order as any)?.restaurantAddress ? (
+                    <Text style={styles.locationAddress}>{(order as any).restaurantAddress}</Text>
+                  ) : null}
                 </View>
               </View>
             </View>
@@ -270,16 +274,10 @@ const ActiveOrderDetailsBottomSheet = forwardRef<ActiveOrderDetailsBottomSheetRe
             <TouchableOpacity
               style={styles.navigateBtn}
               onPress={handleNavigate}
-              activeOpacity={0.85}
+              activeOpacity={0.8}
             >
-              {updateLocationMutation.isPending ? (
-                <ActivityIndicator size="small" color="#111827" />
-              ) : (
-                <>
-                  <Ionicons name="navigate" size={18} color="#111827" />
-                  <Text style={styles.navigateText}>Navigate to Customer</Text>
-                </>
-              )}
+              <Ionicons name="navigate" size={18} color="#111827" />
+              <Text style={styles.navigateText}>Navigate to Customer</Text>
             </TouchableOpacity>
           </View>
 

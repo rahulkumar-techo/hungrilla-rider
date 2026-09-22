@@ -9,6 +9,7 @@
 
 - [Overview](#-overview)
 - [Key Features](#-key-features)
+- [Documentation & Guides](#-documentation--guides)
 - [Tech Stack & Architecture](#-tech-stack--architecture)
 - [Project Structure](#-project-structure)
 - [Delivery Lifecycle Flow](#-delivery-lifecycle-flow)
@@ -43,6 +44,30 @@
   - Complete breakdown of completed trips, daily earnings, and tips.
 - **🔔 Real-Time Notification Inbox**:
   - In-app notification center with filter pills (All, Unread, Orders, System) and instant socket badge synchronization.
+
+---
+
+## 📚 Documentation & Guides
+
+Click any document below to navigate directly to its technical specification:
+
+### 📑 Feature & Flow Specifications
+* [**Data Consistency Verification Report**](docs/DATA_CONSISTENCY_VERIFICATION.md) — 1-to-1 field mapping validation between the live backend REST broadcast response and `BroadcastOrderCard`.
+* [**Active Order Flow Guide**](docs/ACTIVE_ORDER_FLOW.md) — Complete state machine, OTP verification, navigation, and cash collection lifecycle.
+* [**Rider Done & Settlement Flow**](docs/RIDER_DONE_FLOW.md) — Architecture of the completed trips, daily breakdown, payouts, and cash handover flow.
+* [**Push Notification Architecture Guide**](src/services/PUSH_NOTIFICATION_GUIDE.md) — Expo push notification handlers, foreground banners, and background deduplication.
+
+### 🔌 API Contracts & Architecture
+* [**API Implementation Status Matrix**](docs/API_IMPLEMENTATION_STATUS.md) — Detailed coverage status of all rider API endpoints.
+* [**Delivery API Documentation**](docs/DELIVERY_API_DOCUMENTATION.md) — REST API specifications, query parameters, and payload contracts.
+* [**Fixed API & Payloads Reference**](docs/FIXED_API.MD) — Changelog of fixed backend endpoints, types, and error handling.
+* [**Working Rider APIs Guide**](docs/workingRider_apis.md) (or [Root Reference](workingRider_apis.md)) — Complete catalogue of working delivery partner endpoints.
+* [**System Codebase Audit**](docs/audit.md) — Code audit notes, performance benchmarks, and best practices.
+* [**16 Sept System Update Notes**](docs/16sept%20update%20(1).md) — Core architecture migration notes.
+
+### 🤖 Workspace & Agent Rules
+* [**AGENTS.md**](AGENTS.md) — Expo SDK 57 documentation rules and standards.
+* [**CLAUDE.md**](CLAUDE.md) — Coding conventions and developer guidelines.
 
 ---
 

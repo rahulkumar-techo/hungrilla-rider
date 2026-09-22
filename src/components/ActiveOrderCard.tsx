@@ -1,5 +1,5 @@
-import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import React, { memo } from "react";
+import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { theme } from "@/themes";
 import { DeliveredOrder } from "../api/rider-api.type";
@@ -9,9 +9,6 @@ interface ActiveOrderCardProps {
   onPress: (order: DeliveredOrder) => void;
 }
 
-/**
- * Format short order ID
- */
 const formatOrderId = (id: string) => {
   if (!id) return "";
   const parts = id.split("-");
@@ -21,13 +18,15 @@ const formatOrderId = (id: string) => {
   return `#${id.slice(-6).toUpperCase()}`;
 };
 
-/**
- * Reusable Active Order Card for Rider active deliveries list.
- */
-export default function ActiveOrderCard({ order, onPress }: ActiveOrderCardProps) {
-  const isCOD = order.paymentMethod?.toLowerCase() === "cod";
-  const riderEarning = order.riderFee ?? order.deliveryCharge ?? 80;
-
+export default memo(function ActiveOrderCard({ order, onPress }: ActiveOrderCardProps) {
+  const isCOD = String(order.paymentMethod || "").toLowerCase() === "cod";
+  const riderEarning = order.riderFee ?? order.deliveryCharge ?? 0;
+  const items = Array.isArray(order.items) ? order.items : [];
+  const firstItem = items[0] || {};
+  const itemImage = firstItem.image || "";
+  const restaurantName =
+    (order as any).restaurantName ||
+    (firstItem.restaurantId ? `Restaurant (${firstItem.restaurantId})` : "Restaurant");
 
   const getStatusBadge = () => {
     const status = order.orderStatus
@@ -73,34 +72,43 @@ export default function ActiveOrderCard({ order, onPress }: ActiveOrderCardProps
         </View>
       </View>
 
-      {/* Addresses Section */}
-      <View style={styles.addressSection}>
-        {/* Pickup Restaurant */}
-        <View style={styles.locationRow}>
-          <View style={[styles.locationIconCircle, { backgroundColor: "#ECFDF5" }]}>
-            <Ionicons name="storefront-outline" size={14} color="#059669" />
+      {/* Middle Item & Route Overview */}
+      <View style={styles.middleRow}>
+        {itemImage ? (
+          <Image source={{ uri: itemImage }} style={styles.itemThumbnail} />
+        ) : (
+          <View style={styles.itemIconBox}>
+            <Ionicons name="fast-food-outline" size={24} color="#059669" />
           </View>
-          <View style={styles.locationInfo}>
-            <Text style={styles.locationType}>Pickup</Text>
-            <Text style={styles.locationTitle} numberOfLines={1}>
-              {order.items?.[0]?.restaurantId ? `Restaurant (${order.items[0].restaurantId})` : "Restaurant"}
-            </Text>
-          </View>
-        </View>
+        )}
 
-        {/* Route Line Indicator */}
-        <View style={styles.routeLine} />
-
-        {/* Drop Customer */}
-        <View style={styles.locationRow}>
-          <View style={[styles.locationIconCircle, { backgroundColor: "#EFF6FF" }]}>
-            <Ionicons name="location-sharp" size={14} color="#2563EB" />
+        <View style={styles.addressSection}>
+          {/* Pickup Restaurant */}
+          <View style={styles.locationRow}>
+            <View style={[styles.locationIconCircle, { backgroundColor: "#ECFDF5" }]}>
+              <Ionicons name="storefront-outline" size={12} color="#059669" />
+            </View>
+            <View style={styles.locationInfo}>
+              <Text style={styles.locationTitle} numberOfLines={1}>
+                {restaurantName}
+              </Text>
+            </View>
           </View>
-          <View style={styles.locationInfo}>
-            <Text style={styles.locationType}>Deliver To</Text>
-            <Text style={styles.locationTitle} numberOfLines={1}>
-              {order.customerName || "Customer"} · {order.deliveryAddress || "Delivery Address"}
-            </Text>
+
+          {/* Route Line Indicator */}
+          <View style={styles.routeLine} />
+
+          {/* Drop Customer */}
+          <View style={styles.locationRow}>
+            <View style={[styles.locationIconCircle, { backgroundColor: "#EFF6FF" }]}>
+              <Ionicons name="location-sharp" size={12} color="#2563EB" />
+            </View>
+            <View style={styles.locationInfo}>
+              <Text style={styles.locationTitle} numberOfLines={1}>
+                {order.customerName ? `${order.customerName} · ` : ""}
+                {order.deliveryAddress || "Customer Location"}
+              </Text>
+            </View>
           </View>
         </View>
       </View>
@@ -108,14 +116,19 @@ export default function ActiveOrderCard({ order, onPress }: ActiveOrderCardProps
       {/* Footer Details */}
       <View style={styles.footerRow}>
         <View style={styles.earningContainer}>
-          <Text style={styles.earningLabel}>Trip Earning</Text>
+          <Text style={styles.earningLabel}>Earning:</Text>
           <Text style={styles.earningValue}>₹{riderEarning}</Text>
         </View>
 
         <View style={styles.rightActions}>
           <View style={[styles.paymentBadge, isCOD ? styles.codBadge : styles.onlineBadge]}>
+            <Ionicons
+              name={isCOD ? "cash-outline" : "checkmark-circle"}
+              size={12}
+              color={isCOD ? "#D97706" : "#059669"}
+            />
             <Text style={[styles.paymentBadgeText, isCOD ? styles.codText : styles.onlineText]}>
-              {isCOD ? "COD" : "ONLINE"}
+              {isCOD ? "Cash on Delivery" : "Online Paid"}
             </Text>
           </View>
 
@@ -127,17 +140,17 @@ export default function ActiveOrderCard({ order, onPress }: ActiveOrderCardProps
       </View>
     </TouchableOpacity>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {
     backgroundColor: theme.colors.surface.primary,
-    borderRadius: theme.radius.lg,
-    padding: 16,
+    borderRadius: 16,
+    padding: 14,
     borderWidth: 1,
     borderColor: theme.colors.border.light,
     ...theme.shadow.sm,
-    gap: 14,
+    gap: 12,
   },
   headerRow: {
     flexDirection: "row",
@@ -145,19 +158,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border.light,
-    paddingBottom: 10,
+    paddingBottom: 8,
   },
   orderLabel: {
-    fontSize: 10,
+    fontSize: 9,
     fontFamily: theme.typography.family.bold,
     color: theme.colors.text.tertiary,
     letterSpacing: 0.5,
   },
   orderIdText: {
-    fontSize: 15,
+    fontSize: 14,
     fontFamily: theme.typography.family.bold,
     color: theme.colors.text.primary,
-    marginTop: 2,
+    marginTop: 1,
   },
   statusBadge: {
     flexDirection: "row",
@@ -177,55 +190,68 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.family.bold,
     letterSpacing: 0.4,
   },
-  addressSection: {
-    gap: 4,
-  },
-  locationRow: {
+  middleRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
   },
+  itemThumbnail: {
+    width: 54,
+    height: 54,
+    borderRadius: 10,
+    backgroundColor: "#E2E8F0",
+  },
+  itemIconBox: {
+    width: 54,
+    height: 54,
+    borderRadius: 10,
+    backgroundColor: "#ECFDF5",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  addressSection: {
+    flex: 1,
+    gap: 2,
+  },
+  locationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   locationIconCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     justifyContent: "center",
     alignItems: "center",
   },
   locationInfo: {
     flex: 1,
   },
-  locationType: {
-    fontSize: 10,
-    fontFamily: theme.typography.family.semiBold,
-    color: theme.colors.text.tertiary,
-    textTransform: "uppercase",
-  },
   locationTitle: {
-    fontSize: 13,
+    fontSize: 12,
     fontFamily: theme.typography.family.bold,
     color: theme.colors.text.primary,
-    marginTop: 1,
   },
   routeLine: {
     width: 2,
-    height: 12,
+    height: 8,
     backgroundColor: "#E5E7EB",
-    marginLeft: 13,
+    marginLeft: 10,
   },
   footerRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     backgroundColor: "#F9FAFB",
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 10,
   },
   earningContainer: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
   },
   earningLabel: {
     fontSize: 11,
@@ -233,7 +259,7 @@ const styles = StyleSheet.create({
     color: theme.colors.text.secondary,
   },
   earningValue: {
-    fontSize: 15,
+    fontSize: 14,
     fontFamily: theme.typography.family.bold,
     color: "#059669",
   },
@@ -243,25 +269,28 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   paymentBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   codBadge: {
     backgroundColor: "#FEF3C7",
   },
   onlineBadge: {
-    backgroundColor: "#E0F2FE",
+    backgroundColor: "#ECFDF5",
   },
   paymentBadgeText: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: theme.typography.family.bold,
   },
   codText: {
     color: "#D97706",
   },
   onlineText: {
-    color: "#0284C7",
+    color: "#059669",
   },
   viewDetailsBtn: {
     flexDirection: "row",
@@ -269,7 +298,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   viewDetailsText: {
-    fontSize: 12,
+    fontSize: 11,
     fontFamily: theme.typography.family.bold,
     color: theme.colors.primary[500],
   },

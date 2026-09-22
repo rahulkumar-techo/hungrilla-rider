@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  ActivityIndicator,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -80,16 +79,10 @@ export default function ActiveOrderLocationCard({
       <TouchableOpacity
         style={styles.navigateBtn}
         onPress={onNavigate}
-        activeOpacity={0.85}
+        activeOpacity={0.8}
       >
-        {isNavigating ? (
-          <ActivityIndicator size="small" color="#111827" />
-        ) : (
-          <>
-            <Ionicons name="navigate" size={18} color="#111827" />
-            <Text style={styles.navigateText}>Navigate to Customer</Text>
-          </>
-        )}
+        <Ionicons name="navigate" size={18} color="#111827" />
+        <Text style={styles.navigateText}>Navigate to Customer</Text>
       </TouchableOpacity>
     </View>
   );

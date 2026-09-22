@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { AuthTokens } from '@/types/auth.types';
 
 const TOKEN_KEY = 'authTokens';
+const USER_KEY = 'authUser';
 
 export const secureStorage = {
   async setTokens(tokens: AuthTokens): Promise<void> {
@@ -22,6 +23,24 @@ export const secureStorage = {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
   },
 
+  async setUser(user: any): Promise<void> {
+    await SecureStore.setItemAsync(USER_KEY, JSON.stringify(user));
+  },
+
+  async getUser(): Promise<any | null> {
+    const raw = await SecureStore.getItemAsync(USER_KEY);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  },
+
+  async removeUser(): Promise<void> {
+    await SecureStore.deleteItemAsync(USER_KEY);
+  },
+
   async setItem(key: string, value: string): Promise<void> {
     await SecureStore.setItemAsync(key, value);
   },
@@ -34,3 +53,4 @@ export const secureStorage = {
     await SecureStore.deleteItemAsync(key);
   },
 };
+

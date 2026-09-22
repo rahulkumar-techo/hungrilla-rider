@@ -78,8 +78,11 @@ export function setupApiClient(options?: {
 
           originalRequest.headers.Authorization = `Bearer ${newToken}`;
           return api(originalRequest);
-        } catch {
-          if (options?.logout) {
+        } catch (refreshErr: any) {
+          // Only log out if refresh token was explicitly rejected (401/403) by the server
+          // Never log out on network connectivity issues or offline state
+          const status = refreshErr?.response?.status;
+          if ((status === 401 || status === 403) && options?.logout) {
             await options.logout();
           }
         }

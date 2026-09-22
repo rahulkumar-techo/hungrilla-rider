@@ -23,7 +23,6 @@ import {
   useEmergencySos,
   useSupportTickets,
 } from "../hooks/userRider";
-import { useUserStore } from "@/store/user.store";
 
 interface FAQItem {
   id: string;
@@ -78,7 +77,6 @@ const FAQS: FAQItem[] = [
 ];
 
 export default function RiderSupportScreen() {
-  const user = useUserStore((state) => state.user);
   const { bottom: safeBottom } = useSafeAreaInsets();
   const [expandedId, setExpandedId] = useState<string | null>("faq-1");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -303,7 +301,7 @@ export default function RiderSupportScreen() {
           <View style={styles.noTicketsCard}>
             <Ionicons name="chatbubbles-outline" size={24} color="#9CA3AF" />
             <Text style={styles.noTicketsTitle}>No open support tickets</Text>
-            <Text style={styles.noTicketsSub}>Tap 'Raise Ticket' above if you need help with an order or account.</Text>
+            <Text style={styles.noTicketsSub}>Tap &apos;Raise Ticket&apos; above if you need help with an order or account.</Text>
           </View>
         ) : (
           <View style={styles.ticketList}>

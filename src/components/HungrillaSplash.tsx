@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, Text, ViewStyle, TextStyle, Animated } from 'react-native';
 import LottieView from 'lottie-react-native';
 
@@ -23,9 +23,13 @@ export default function HungrillaSplash({
   onReadyToDisplay,
   onAnimationComplete,
 }: SplashScreenProps): React.JSX.Element {
-  const fadeOpacity = useRef(new Animated.Value(1)).current;
-  const mountTimeRef = useRef(Date.now());
+  const [fadeOpacity] = useState(() => new Animated.Value(1));
+  const mountTimeRef = useRef(0);
   const hasTriggeredFadeRef = useRef(false);
+
+  useEffect(() => {
+    mountTimeRef.current = Date.now();
+  }, []);
 
   // Notify RootLayout to hide native splash screen once custom splash renders
   useEffect(() => {
@@ -41,7 +45,8 @@ export default function HungrillaSplash({
     if (!isAppReady || hasTriggeredFadeRef.current) return;
 
     // Calculate remaining duration to prevent abrupt disappearance
-    const elapsedTime = Date.now() - mountTimeRef.current;
+    const startTime = mountTimeRef.current || Date.now();
+    const elapsedTime = Date.now() - startTime;
     const remainingTime = Math.max(0, MIN_SPLASH_DURATION_MS - elapsedTime);
 
     const timer = setTimeout(() => {

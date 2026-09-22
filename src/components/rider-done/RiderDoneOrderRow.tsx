@@ -11,7 +11,7 @@ interface RiderDoneOrderRowProps {
   isLast?: boolean;
 }
 
-export default function RiderDoneOrderRow({
+function RiderDoneOrderRow({
   order,
   onPress,
   isLast = false,
@@ -216,3 +216,5 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.border.light,
   },
 });
+
+export default React.memo(RiderDoneOrderRow);

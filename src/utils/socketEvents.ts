@@ -106,21 +106,58 @@ export interface NotificationNewPayload {
 // -----------------------------------------------------------------------------
 export interface BroadcastOrderData {
   id: string;
+  userId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerLocation?: {
+    lat: number;
+    lng: number;
+    updatedAt?: string;
+  };
+  items?: {
+    id: number | string;
+    name: string;
+    description?: string;
+    price: number;
+    category?: string;
+    image?: string;
+    rating?: number;
+    vegOrNonVeg?: string;
+    stock?: number;
+    isAvailable?: boolean;
+    restaurantId?: string;
+    quantity: number;
+  }[];
+  subtotal?: number;
+  deliveryCharge?: number;
+  totalAmount: number;
+  couponCode?: string | null;
+  discountAmount?: number;
+  deliveryAddress: string;
+  pinCode?: string;
+  paymentMethod: "cod" | "online" | string;
+  paymentStatus?: string;
   orderStatus: string;
   restaurantId: string;
   restaurantName?: string;
   restaurantAddress?: string;
-  deliveryAddress: string;
-  pinCode?: string;
-  totalAmount: number;
-  riderFee?: number;
-  deliveryCharge?: number;
-  paymentMethod: "cod" | "online" | string;
+  restaurantPhone?: string;
+  restaurantLocation?: {
+    lat: number;
+    lng: number;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+  estimatedReadyAt?: string | null;
+  preparingStartedAt?: string | null;
+  etaExtensionsCount?: number;
   broadcastExpiresAt: number; // Epoch timestamp ms
   broadcastRadiusKm?: number;
   offerDistanceKm?: number;
   offerRadiusKm?: number;
+  riderFee?: number;
   itemsCount?: number;
+  expiresInSeconds?: number;
 }
 
 export interface RiderBroadcastPayload {

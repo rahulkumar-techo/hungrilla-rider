@@ -496,14 +496,72 @@ export interface RejectBroadcastResponse {
   message?: string;
 }
 
+export interface BroadcastOfferItem {
+  id: string;
+  userId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerLocation?: {
+    lat: number;
+    lng: number;
+    updatedAt?: string;
+  };
+  items?: {
+    id: number | string;
+    name: string;
+    description?: string;
+    price: number;
+    category?: string;
+    image?: string;
+    rating?: number;
+    vegOrNonVeg?: string;
+    stock?: number;
+    isAvailable?: boolean;
+    restaurantId?: string;
+    approvalStatus?: string;
+    approvalNotes?: string | null;
+    submittedAt?: string | null;
+    quantity: number;
+  }[];
+  subtotal?: number;
+  deliveryCharge?: number;
+  totalAmount?: number;
+  couponCode?: string | null;
+  discountAmount?: number;
+  deliveryAddress?: string;
+  pinCode?: string;
+  paymentMethod?: "cod" | "online" | string;
+  paymentStatus?: string;
+  orderStatus?: DeliveryOrderStatus | string;
+  restaurantId?: string;
+  restaurantName?: string;
+  restaurantAddress?: string;
+  restaurantPhone?: string;
+  restaurantLocation?: {
+    lat: number;
+    lng: number;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+  estimatedReadyAt?: string | null;
+  preparingStartedAt?: string | null;
+  etaExtensionsCount?: number;
+  broadcastExpiresAt?: number | string;
+  expiresInSeconds?: number;
+  radiusKm?: number;
+  distanceKm?: number;
+  offerDistanceKm?: number;
+  riderFee?: number;
+  // Nested fallbacks
+  order?: any;
+  expiresAt?: string | number;
+  orderId?: string;
+  _id?: string;
+}
+
 export interface BroadcastOffersResponse {
   success: boolean;
-  broadcasts: {
-    order: DeliveredOrder;
-    expiresAt: string;
-    distanceKm?: number;
-    estimatedEarnings?: number;
-  }[];
+  broadcasts: BroadcastOfferItem[];
 }
 
 // ---- Support Tickets ----

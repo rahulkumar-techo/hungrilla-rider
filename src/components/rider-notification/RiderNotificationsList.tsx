@@ -1,6 +1,5 @@
 import React, { useCallback } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Platform,
   RefreshControl,
@@ -12,7 +11,7 @@ import {
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { theme } from "@/themes";
 import { RiderNotificationItem } from "../../api/rider-api.type";
-import RiderNotificationCard from "./RiderNotificationCard";
+import { RiderNotificationCard } from "./RiderNotificationCard";
 import { NotificationFilterType } from "./RiderNotificationFilterPills";
 
 import { NotificationCardSkeleton } from "./RiderNotificationsSkeleton";
