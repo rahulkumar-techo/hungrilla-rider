@@ -2,9 +2,19 @@ import { StyleSheet, Text, View, TouchableOpacity, Vibration } from 'react-nativ
 import React, { useEffect, useState } from 'react'
 import soundService from '@/services/sound.service';
 
+import { theme } from '@/themes';
+
 const VIBRATION_PATTERN = [500, 500];
 
-const BroadcastOrderCard = ({ data, onAccept, onDecline }: any) => {
+interface BroadcastOrderCardProps {
+  data: any;
+  onAccept?: (orderId: string) => void;
+  onDecline?: (orderId: string) => void;
+  onExpire?: (orderId: string) => void;
+  isHighlighted?: boolean;
+}
+
+const BroadcastOrderCard = ({ data, onAccept, onDecline, onExpire, isHighlighted }: BroadcastOrderCardProps) => {
   const order = data?.order || data;
   const orderId = order?.id || data?.orderId || data?.id;
   const expiresAt = data?.expiresAt || order?.broadcastExpiresAt || Date.now() + 30000;
@@ -33,12 +43,16 @@ const BroadcastOrderCard = ({ data, onAccept, onDecline }: any) => {
         soundService.stop("alert");
         Vibration.cancel();
         if (orderId) {
-          onDecline?.(orderId); // auto-expire treated as decline
+          if (onExpire) {
+            onExpire(orderId);
+          } else {
+            onDecline?.(orderId);
+          }
         }
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [expiresAt, onDecline, orderId]);
+  }, [expiresAt, onDecline, onExpire, orderId]);
 
   const handleDeclinePress = () => {
     soundService.stop("alert");
@@ -59,7 +73,7 @@ const BroadcastOrderCard = ({ data, onAccept, onDecline }: any) => {
   const progress = Math.max(0, Math.min(1, secondsLeft / 30))
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, isHighlighted && styles.highlightedCard]}>
       <View style={styles.headerRow}>
         <Text style={styles.orderId}>{orderId || "Order"}</Text>
         <View style={styles.timerBadge}>
@@ -132,6 +146,13 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
     elevation: 4,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+  },
+  highlightedCard: {
+    borderColor: theme.colors.primary[500],
+    borderWidth: 2,
+    backgroundColor: '#F0FDF4',
   },
   headerRow: {
     flexDirection: 'row',

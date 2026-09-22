@@ -73,7 +73,6 @@ export const driverApi = {
      */
     async getEarnings(): Promise<RiderEarningsResponse> {
         const response = await api.get<RiderEarningsResponse>("/delivery/earnings");
-        // console.log("RIDER_EARNINGS===========>", JSON.stringify(response.data, null, 2));
         return response.data;
     },
     /**
@@ -83,7 +82,6 @@ export const driverApi = {
      */
     async getRiderGoal(): Promise<RiderGoalResponse> {
         const response = await api.get<RiderGoalResponse>("/delivery/goals/today");
-        // console.log("RIDER_GOALS===========>", JSON.stringify(response.data,null,2));
         return response.data;
     },
 

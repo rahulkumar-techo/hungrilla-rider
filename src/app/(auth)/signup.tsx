@@ -15,17 +15,8 @@ export default function SignupScreen() {
     try {
       await registerMutation.mutateAsync(values as RegisterFormValues);
       router.replace("/");
-    } catch (error) {
-      if (isAxiosError(error)) {
-        console.log("Register error:", {
-          status: error.response?.status,
-          data: error.response?.data,
-          message: error.message,
-          code: error.code,
-        });
-      } else {
-        console.log("Register error:", error);
-      }
+    } catch {
+      // Handled by mutation error state
     }
   };
 

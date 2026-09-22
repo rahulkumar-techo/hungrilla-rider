@@ -75,9 +75,7 @@ const ActiveOrderDetailsBottomSheet = forwardRef<ActiveOrderDetailsBottomSheetRe
     // Handle telephone call
     const handleCall = useCallback((phoneNumber: string) => {
       if (!phoneNumber) return;
-      Linking.openURL(`tel:${phoneNumber}`).catch((err) =>
-        console.log("Error opening dialer:", err)
-      );
+      Linking.openURL(`tel:${phoneNumber}`).catch(() => {});
     }, []);
 
     // Handle GPS navigation + send location ping
@@ -96,7 +94,7 @@ const ActiveOrderDetailsBottomSheet = forwardRef<ActiveOrderDetailsBottomSheetRe
       });
 
       const url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
-      Linking.openURL(url).catch((err) => console.log("Error opening maps:", err));
+      Linking.openURL(url).catch(() => {});
     }, [order, updateLocationMutation]);
 
     // Derive step index from order status with resilient regex matching

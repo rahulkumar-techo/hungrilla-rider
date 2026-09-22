@@ -22,8 +22,7 @@ export default function AuthScreen({
   children,
   onForgotPassword,
 }: AuthScreenProps) {
-  const handleSocialProviderPress = useCallback((provider: SocialProviderId) => {
-    console.log(`[auth] social login pressed: ${provider}`);
+  const handleSocialProviderPress = useCallback((_provider: SocialProviderId) => {
   }, []);
 
   return (

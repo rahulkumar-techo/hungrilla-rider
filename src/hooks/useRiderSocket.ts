@@ -20,6 +20,8 @@ import {
   NotificationNewPayload,
 } from "@/utils/socketEvents";
 
+import { deduplicationService } from "@/services/push-notification/deduplication";
+
 interface UseRiderSocketOptions {
   activeOrderId?: string;
   onOfferReceived?: (offer: RiderBroadcastPayload) => void;
@@ -45,11 +47,20 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
   const user = useUserStore((state) => state.user);
   const queryClient = useQueryClient();
 
-  // Active broadcast offers received via socket
-  const [broadcastOffers, setBroadcastOffers] = useState<RiderBroadcastPayload[]>([]);
+  // Active broadcast offers from shared Zustand store
+  const broadcastOffers = useBroadcastStore((state) => state.broadcastOffers);
   const [isAccepting, setIsAccepting] = useState<string | null>(null);
   const isOnline = user?.isOnline ?? false;
   const activeOffers = isOnline ? broadcastOffers : [];
+
+  // Recover missed events and synchronize state upon socket reconnection
+  useEffect(() => {
+    if (isConnected && isOnline) {
+      queryClient.invalidateQueries({ queryKey: ["broadcasts"] });
+      queryClient.invalidateQueries({ queryKey: ["deliveryOrders"] });
+      queryClient.invalidateQueries({ queryKey: ["earnings"] });
+    }
+  }, [isConnected, isOnline, queryClient]);
 
   // ---------------------------------------------------------------------------
   // 1. Handle `rider:broadcast` (New Order Offer)
@@ -59,25 +70,20 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
       const currentOnline = useUserStore.getState().user?.isOnline;
       if (!currentOnline) return;
 
-      const orderId = payload.order?.id;
+      const orderId = payload.order?.id || (payload as any)?.id;
       if (!orderId) return;
 
-      // Ignore if this offer was already declined by the rider
-      if (useBroadcastStore.getState().isDeclined(orderId)) return;
+      // Deduplicate socket broadcast against previous socket or push events
+      const dedupeKey = deduplicationService.generateKey("broadcast", orderId, "order_broadcast");
+      if (deduplicationService.isDuplicate(dedupeKey)) {
+        return;
+      }
 
       // Invalidate broadcasts query cache
       queryClient.invalidateQueries({ queryKey: ["broadcasts"] });
 
-      setBroadcastOffers((prev) => {
-        // Avoid duplicate entries
-        const existingIndex = prev.findIndex((o) => (o?.order?.id || (o as any)?.id) === orderId);
-        if (existingIndex >= 0) {
-          const updated = [...prev];
-          updated[existingIndex] = payload;
-          return updated;
-        }
-        return [payload, ...prev];
-      });
+      // Add to shared store (auto-clears any previous declined state)
+      useBroadcastStore.getState().addBroadcastOffer(payload);
 
       onOfferReceived?.(payload);
     },
@@ -92,7 +98,7 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
       const { orderId, partnerId } = payload;
 
       // Always remove from available offers list & invalidate broadcast query
-      setBroadcastOffers((prev) => prev.filter((o) => (o?.order?.id || (o as any)?.id) !== orderId));
+      useBroadcastStore.getState().removeBroadcastOffer(orderId);
       queryClient.invalidateQueries({ queryKey: ["broadcasts"] });
 
       if (user?.id && partnerId === user.id) {
@@ -112,7 +118,7 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
   // 3. Handle `rider:expired` (30s Timeout Without Acceptance)
   // ---------------------------------------------------------------------------
   const handleExpired = useCallback((payload: RiderExpiredPayload) => {
-    setBroadcastOffers((prev) => prev.filter((o) => (o?.order?.id || (o as any)?.id) !== payload.orderId));
+    useBroadcastStore.getState().removeBroadcastOffer(payload.orderId);
     queryClient.invalidateQueries({ queryKey: ["broadcasts"] });
   }, [queryClient]);
 
@@ -140,7 +146,7 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
   // 5. Handle `notification:new` (In-App Notifications)
   // ---------------------------------------------------------------------------
   const handleNotification = useCallback(
-    (_payload: NotificationNewPayload) => {
+    (payload: NotificationNewPayload) => {
       soundService.playNotification();
       queryClient.invalidateQueries({ queryKey: ["riderNotifications"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
@@ -186,7 +192,7 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
         const res = await driverApi.acceptBroadcast(orderId);
 
         // Remove from available offers list
-        setBroadcastOffers((prev) => prev.filter((o) => (o?.order?.id || (o as any)?.id) !== orderId));
+        useBroadcastStore.getState().removeBroadcastOffer(orderId);
 
         // Refresh queries
         queryClient.invalidateQueries({ queryKey: ["deliveryOrders"] });
@@ -217,7 +223,7 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
 
   const declineOffer = useCallback((orderId: string) => {
     useBroadcastStore.getState().declineBroadcast(orderId);
-    setBroadcastOffers((prev) => prev.filter((o) => (o?.order?.id || (o as any)?.id) !== orderId));
+    useBroadcastStore.getState().removeBroadcastOffer(orderId);
   }, []);
 
   // ---------------------------------------------------------------------------

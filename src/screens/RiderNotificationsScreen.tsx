@@ -10,13 +10,16 @@ import RiderNotificationFilterPills, {
   NotificationFilterType,
 } from "../components/rider-notification/RiderNotificationFilterPills";
 import RiderNotificationsList from "../components/rider-notification/RiderNotificationsList";
+import RiderNotificationsSkeleton from "../components/rider-notification/RiderNotificationsSkeleton";
+import { useTransitionLock } from "@/hooks/native-performace/useTransitionLock";
 
 export default function RiderNotificationsScreen() {
+  const isReady = useTransitionLock({ animationDuration: 180 });
   const { bottom: safeBottom } = useSafeAreaInsets();
   const [activeFilter, setActiveFilter] =
     useState<NotificationFilterType>("all");
 
-  // Hook for rider notifications
+  // Hook for rider notifications (deferred until screen animation completes)
   const {
     notifications,
     isLoading,
@@ -27,12 +30,22 @@ export default function RiderNotificationsScreen() {
     markAsRead,
     markAllAsRead,
     isMarkingAllRead,
-  } = useRiderNotification(1, 100);
+  } = useRiderNotification(1, 100, { enabled: isReady });
+
+  if (!isReady) {
+    return <RiderNotificationsSkeleton />;
+  }
+
+  const readCount = useMemo(
+    () => Math.max(0, notifications.length - unreadCount),
+    [notifications.length, unreadCount]
+  );
 
   // Filtered notifications list
   const filteredNotifications = useMemo(() => {
     return notifications.filter((item) => {
       if (activeFilter === "unread") return !item.read;
+      if (activeFilter === "read") return item.read;
       if (activeFilter === "delivery") {
         return (
           item.category === "delivery" ||
@@ -79,6 +92,7 @@ export default function RiderNotificationsScreen() {
         activeFilter={activeFilter}
         totalCount={notifications.length}
         unreadCount={unreadCount}
+        readCount={readCount}
         onSelectFilter={setActiveFilter}
       />
 

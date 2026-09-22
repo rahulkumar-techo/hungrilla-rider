@@ -15,13 +15,16 @@ import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 
 import { theme } from "@/themes";
 import soundService from "@/services/sound.service";
-import pushNotificationService from "@/services/push-notification.service";
+import pushNotificationService, { flushPendingNotification } from "@/services/push-notification";
+import InAppNotificationBannerView from "@/components/InAppNotificationBanner";
 import BroadcastOrderCard from "@/components/BroadcastOrderCard";
 import { useSocketEvent } from "@/hooks/useSocket";
 import { api } from "@/api/client";
+import { driverApi } from "@/api/driver.api";
 import { screenTransition } from "@/lib/screenTransitions";
 import { enableScreens } from 'react-native-screens';
 import { useBroadcastStore } from "@/store/broadcast.store";
+import { useNotificationStore } from "@/services/push-notification/store";
 
 // Keep native splash screen visible while bootstrapping
 void SplashScreen.preventAutoHideAsync();
@@ -60,7 +63,8 @@ export default function RootLayout() {
   const user = useUserStore((state) => state.user);
   const isOnline = user?.isOnline ?? false;
 
-  const [broadcast, setBroadcast] = useState<BroadcastPayload | null>(null);
+  const broadcast = useBroadcastStore((state) => state.currentModalBroadcast);
+  const setBroadcast = useBroadcastStore((state) => state.setModalBroadcast);
   const isRingingRef = useRef(false);
 
   // Check if user is currently on the Available Orders screen
@@ -96,6 +100,13 @@ export default function RootLayout() {
     }
   }, [isAuthenticated]);
 
+  // Flush any pending notifications queued during cold boot once auth session is hydrated
+  useEffect(() => {
+    if (isHydrated && isAuthenticated) {
+      flushPendingNotification();
+    }
+  }, [isHydrated, isAuthenticated]);
+
   const appReady = isHydrated;
 
   const dismissNativeSplash = useCallback(async () => {
@@ -123,30 +134,18 @@ export default function RootLayout() {
   // Listen to incoming broadcast offers (only when authenticated and online)
   useSocketEvent<BroadcastPayload>("rider:broadcast", (payload) => {
     const currentOnline = useUserStore.getState().user?.isOnline;
-    const orderId = payload?.order?.id;
     const currentAppState = AppState.currentState;
 
-    console.log("📡 [Socket rider:broadcast] Event Received:", {
-      appState: currentAppState,
-      isOnline: currentOnline,
-      isAuthenticated,
-      orderId,
-      payload,
-    });
-
-    if (orderId && useBroadcastStore.getState().isDeclined(orderId)) {
-      console.log("ℹ️ [Socket rider:broadcast] Order was already declined, ignoring:", orderId);
-      return;
-    }
-
     if (payload?.order && isAuthenticated && currentOnline) {
+      // Add offer to shared Zustand store
+      useBroadcastStore.getState().addBroadcastOffer(payload);
+
       if (currentAppState === "active") {
-        // App is open in foreground: Show in-app broadcast modal and ring
-        setBroadcast(payload);
-        startRinging();
+        if (!isAvailableScreen) {
+          startRinging();
+        }
       } else {
         // App is MINIMIZED / BACKGROUND: Show OS notification banner immediately
-        console.log("📲 [Socket rider:broadcast] App is in background/minimized. Triggering local push notification!");
         pushNotificationService.scheduleLocalNotification(
           "🛵 New Delivery Broadcast!",
           `Order #${payload.order.id.slice(-6).toUpperCase()} • ₹${payload.order.totalAmount} • Tap to view`,
@@ -166,22 +165,35 @@ export default function RootLayout() {
   const activeBroadcast = isOnline ? broadcast : null;
   const showGlobalBroadcastModal = !!activeBroadcast && !isAvailableScreen;
 
+  // Auto-ring when broadcast modal becomes active
+  useEffect(() => {
+    if (broadcast && isOnline && !isAvailableScreen && AppState.currentState === "active") {
+      startRinging();
+    } else if (!broadcast || !isOnline || isAvailableScreen) {
+      stopRinging();
+    }
+  }, [broadcast, isOnline, isAvailableScreen, startRinging, stopRinging]);
+
   // Ensure global modal state is cleared immediately when navigating to Available screen
   useEffect(() => {
     if (isAvailableScreen && broadcast) {
       setBroadcast(null);
     }
-  }, [isAvailableScreen, broadcast]);
+  }, [isAvailableScreen, broadcast, setBroadcast]);
 
-  // If rider toggles to offline, stop ringing
+  // If rider toggles to offline, stop ringing and purge broadcast offers and banners
   useEffect(() => {
-    if (!isOnline && isRingingRef.current) {
-      stopRinging();
+    if (!isOnline) {
+      if (isRingingRef.current) {
+        stopRinging();
+      }
+      setBroadcast(null);
+      useBroadcastStore.getState().clearBroadcastOffers();
+      useNotificationStore.getState().dismissInAppBanner();
     }
-  }, [isOnline, stopRinging]);
+  }, [isOnline, stopRinging, setBroadcast]);
 
-  
-  // <================Listen to incoming in-app notifications===================>
+  // Listen to incoming in-app notifications
   useSocketEvent("notification:new", () => {
     if (isAuthenticated) {
       soundService.playNotification();
@@ -206,7 +218,7 @@ export default function RootLayout() {
     }, Math.max(0, msLeft));
 
     return () => clearTimeout(timer);
-  }, [broadcast, stopRinging]);
+  }, [broadcast, stopRinging, setBroadcast]);
 
   // Stop ringing if app is backgrounded
   useEffect(() => {
@@ -228,7 +240,8 @@ export default function RootLayout() {
       stopRinging();
       const acceptedOrder = broadcast?.order;
       try {
-        await api.post(`/orders/${orderId}/accept-broadcast`);
+        await driverApi.acceptBroadcast(orderId);
+        useBroadcastStore.getState().removeBroadcastOffer(orderId);
         setBroadcast(null);
         router.push({
           pathname: "/activeOrderDetails" as any,
@@ -241,7 +254,7 @@ export default function RootLayout() {
         setBroadcast(null);
       }
     },
-    [broadcast?.order, stopRinging]
+    [broadcast?.order, stopRinging, setBroadcast]
   );
 
   const handleDecline = useCallback(
@@ -250,10 +263,23 @@ export default function RootLayout() {
       const id = orderId || broadcast?.order?.id;
       if (id) {
         useBroadcastStore.getState().declineBroadcast(id);
+        useBroadcastStore.getState().removeBroadcastOffer(id);
       }
       setBroadcast(null);
     },
-    [broadcast?.order?.id, stopRinging]
+    [broadcast?.order?.id, stopRinging, setBroadcast]
+  );
+
+  const handleExpire = useCallback(
+    (orderId?: string) => {
+      stopRinging();
+      const id = orderId || broadcast?.order?.id;
+      if (id) {
+        useBroadcastStore.getState().removeBroadcastOffer(id);
+      }
+      setBroadcast(null);
+    },
+    [broadcast?.order?.id, stopRinging, setBroadcast]
   );
 
   return (
@@ -286,10 +312,13 @@ export default function RootLayout() {
                         data={activeBroadcast}
                         onAccept={handleAccept}
                         onDecline={handleDecline}
+                        onExpire={handleExpire}
                       />
                     )}
                   </View>
                 </Modal>
+
+                <InAppNotificationBannerView />
 
                 {!customAnimDone && (
                   <HungrillaSplash

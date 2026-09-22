@@ -15,17 +15,8 @@ export default function LoginScreen() {
     try {
       await loginMutation.mutateAsync(values as LoginFormValues);
       router.replace("/");
-    } catch (error) {
-      if (isAxiosError(error)) {
-        console.log("Login error:", {
-          status: error.response?.status,
-          data: error.response?.data,
-          message: error.message,
-          code: error.code,
-        });
-      } else {
-        console.log("Login error:", error);
-      }
+    } catch {
+      // Handled by mutation error state
     }
   };
 

@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useCallback } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -13,6 +14,8 @@ import { theme } from "@/themes";
 import { RiderNotificationItem } from "../../api/rider-api.type";
 import RiderNotificationCard from "./RiderNotificationCard";
 import { NotificationFilterType } from "./RiderNotificationFilterPills";
+
+import { NotificationCardSkeleton } from "./RiderNotificationsSkeleton";
 
 interface RiderNotificationsListProps {
   notifications: RiderNotificationItem[];
@@ -26,7 +29,7 @@ interface RiderNotificationsListProps {
   bottomInset?: number;
 }
 
-export default function RiderNotificationsList({
+function RiderNotificationsListComponent({
   notifications,
   activeFilter,
   isLoading = false,
@@ -37,11 +40,22 @@ export default function RiderNotificationsList({
   onItemPress,
   bottomInset = 24,
 }: RiderNotificationsListProps) {
+  const renderItem = useCallback(
+    ({ item }: { item: RiderNotificationItem }) => (
+      <RiderNotificationCard item={item} onPress={onItemPress} />
+    ),
+    [onItemPress]
+  );
+
+  const keyExtractor = useCallback((item: RiderNotificationItem) => item.id, []);
+
   if (isLoading && !isRefetching) {
     return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color={theme.colors.primary[500]} />
-        <Text style={styles.loadingText}>Loading notifications...</Text>
+      <View style={[styles.listContainer, { paddingBottom: bottomInset + 24 }]}>
+        <NotificationCardSkeleton />
+        <NotificationCardSkeleton />
+        <NotificationCardSkeleton />
+        <NotificationCardSkeleton />
       </View>
     );
   }
@@ -64,6 +78,20 @@ export default function RiderNotificationsList({
   }
 
   if (notifications.length === 0) {
+    let emptyTitle = "No notifications yet";
+    let emptySubtitle = "New order alerts and delivery updates will show up here.";
+
+    if (activeFilter === "unread") {
+      emptyTitle = "No unread notifications";
+      emptySubtitle = "You're all caught up with your delivery tasks!";
+    } else if (activeFilter === "read") {
+      emptyTitle = "No read notifications";
+      emptySubtitle = "Notifications you've read will be cataloged here.";
+    } else if (activeFilter === "delivery") {
+      emptyTitle = "No delivery alerts";
+      emptySubtitle = "Broadcast orders and active delivery updates will show up here.";
+    }
+
     return (
       <View style={styles.centerContainer}>
         <View style={styles.emptyIconCircle}>
@@ -73,16 +101,8 @@ export default function RiderNotificationsList({
             color="#9CA3AF"
           />
         </View>
-        <Text style={styles.emptyTitle}>
-          {activeFilter === "unread"
-            ? "No unread notifications"
-            : "No notifications yet"}
-        </Text>
-        <Text style={styles.emptySubtitle}>
-          {activeFilter === "unread"
-            ? "You're all caught up with your delivery tasks!"
-            : "New order alerts and delivery updates will show up here."}
-        </Text>
+        <Text style={styles.emptyTitle}>{emptyTitle}</Text>
+        <Text style={styles.emptySubtitle}>{emptySubtitle}</Text>
       </View>
     );
   }
@@ -90,10 +110,12 @@ export default function RiderNotificationsList({
   return (
     <FlatList
       data={notifications}
-      keyExtractor={(item) => item.id}
-      renderItem={({ item }) => (
-        <RiderNotificationCard item={item} onPress={onItemPress} />
-      )}
+      keyExtractor={keyExtractor}
+      renderItem={renderItem}
+      initialNumToRender={8}
+      maxToRenderPerBatch={8}
+      windowSize={5}
+      removeClippedSubviews={Platform.OS === "android"}
       contentContainerStyle={[
         styles.listContainer,
         { paddingBottom: bottomInset + 24 },
@@ -110,6 +132,9 @@ export default function RiderNotificationsList({
     />
   );
 }
+
+export const RiderNotificationsList = React.memo(RiderNotificationsListComponent);
+export default RiderNotificationsList;
 
 const styles = StyleSheet.create({
   listContainer: {

@@ -86,7 +86,6 @@ export default function RiderHomeScreen() {
 
   const todayEarnings = earningsData?.todayEarnings ?? 0;
   const netEarnings = earningsData?.netEarnings ?? earningsData?.totalEarnings ?? 0;
-  console.log('Net Earning====>',netEarnings)
   const totalTripsToday = earningsData?.totalTripsToday ?? earningsData?.completedToday ?? 0;
   const totalLifetimeTrips = earningsData?.totalTrips ?? earningsData?.completedTrips ?? 0;
   const cashInHand = earningsData?.cashInHand ?? earningsData?.codBalance ?? 0;

@@ -1,88 +1,121 @@
 import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { theme } from "@/themes";
 
-export type NotificationFilterType = "all" | "unread" | "delivery";
+export type NotificationFilterType = "all" | "unread" | "read" | "delivery";
 
 interface RiderNotificationFilterPillsProps {
   activeFilter: NotificationFilterType;
   totalCount: number;
   unreadCount: number;
+  readCount: number;
   onSelectFilter: (filter: NotificationFilterType) => void;
 }
 
-export default function RiderNotificationFilterPills({
+function RiderNotificationFilterPillsComponent({
   activeFilter,
   totalCount,
   unreadCount,
+  readCount,
   onSelectFilter,
 }: RiderNotificationFilterPillsProps) {
   return (
-    <View style={styles.filterRow}>
-      <TouchableOpacity
-        style={[
-          styles.filterPill,
-          activeFilter === "all" && styles.activeFilterPill,
-        ]}
-        onPress={() => onSelectFilter("all")}
-        activeOpacity={0.8}
+    <View style={styles.filterContainer}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterRow}
       >
-        <Text
+        <TouchableOpacity
           style={[
-            styles.filterPillText,
-            activeFilter === "all" && styles.activeFilterPillText,
+            styles.filterPill,
+            activeFilter === "all" && styles.activeFilterPill,
           ]}
+          onPress={() => onSelectFilter("all")}
+          activeOpacity={0.8}
         >
-          All ({totalCount})
-        </Text>
-      </TouchableOpacity>
+          <Text
+            style={[
+              styles.filterPillText,
+              activeFilter === "all" && styles.activeFilterPillText,
+            ]}
+          >
+            All ({totalCount})
+          </Text>
+        </TouchableOpacity>
 
-      <TouchableOpacity
-        style={[
-          styles.filterPill,
-          activeFilter === "unread" && styles.activeFilterPill,
-        ]}
-        onPress={() => onSelectFilter("unread")}
-        activeOpacity={0.8}
-      >
-        <Text
+        <TouchableOpacity
           style={[
-            styles.filterPillText,
-            activeFilter === "unread" && styles.activeFilterPillText,
+            styles.filterPill,
+            activeFilter === "unread" && styles.activeFilterPill,
           ]}
+          onPress={() => onSelectFilter("unread")}
+          activeOpacity={0.8}
         >
-          Unread ({unreadCount})
-        </Text>
-      </TouchableOpacity>
+          <Text
+            style={[
+              styles.filterPillText,
+              activeFilter === "unread" && styles.activeFilterPillText,
+            ]}
+          >
+            Unread ({unreadCount})
+          </Text>
+        </TouchableOpacity>
 
-      <TouchableOpacity
-        style={[
-          styles.filterPill,
-          activeFilter === "delivery" && styles.activeFilterPill,
-        ]}
-        onPress={() => onSelectFilter("delivery")}
-        activeOpacity={0.8}
-      >
-        <Text
+        <TouchableOpacity
           style={[
-            styles.filterPillText,
-            activeFilter === "delivery" && styles.activeFilterPillText,
+            styles.filterPill,
+            activeFilter === "read" && styles.activeFilterPill,
           ]}
+          onPress={() => onSelectFilter("read")}
+          activeOpacity={0.8}
         >
-          Deliveries
-        </Text>
-      </TouchableOpacity>
+          <Text
+            style={[
+              styles.filterPillText,
+              activeFilter === "read" && styles.activeFilterPillText,
+            ]}
+          >
+            Read ({readCount})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.filterPill,
+            activeFilter === "delivery" && styles.activeFilterPill,
+          ]}
+          onPress={() => onSelectFilter("delivery")}
+          activeOpacity={0.8}
+        >
+          <Text
+            style={[
+              styles.filterPillText,
+              activeFilter === "delivery" && styles.activeFilterPillText,
+            ]}
+          >
+            Deliveries
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
     </View>
   );
 }
 
+export const RiderNotificationFilterPills = React.memo(RiderNotificationFilterPillsComponent);
+export default RiderNotificationFilterPills;
+
 const styles = StyleSheet.create({
+  filterContainer: {
+    backgroundColor: "#FFFFFF",
+    borderBottomWidth: 1,
+    borderBottomColor: "#F3F4F6",
+  },
   filterRow: {
     flexDirection: "row",
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingVertical: 10,
     gap: 8,
-    backgroundColor: "#FFFFFF",
   },
   filterPill: {
     paddingHorizontal: 14,

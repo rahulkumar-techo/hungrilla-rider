@@ -18,6 +18,7 @@ import LiveBlink from "../components/LiveBlink";
 import { useRiderSocket } from "../hooks/useRiderSocket";
 import { useBroadcastOffersQuery } from "@/hooks/rider/useRiderBroadcast";
 import { useBroadcastStore } from "@/store/broadcast.store";
+import { useNotificationStore } from "@/services/push-notification/store";
 import { RiderBroadcastPayload } from "@/utils/socketEvents";
 
 const TAB_BAR_HEIGHT = 64;
@@ -38,22 +39,20 @@ export default function RiderAvailableScreen() {
   const bottomPadding = Math.max(safeBottom, 16) + TAB_BAR_HEIGHT + 24;
 
   const { broadcastOffers, acceptOffer, declineOffer } = useRiderSocket();
+  const storeOffers = useBroadcastStore((state) => state.broadcastOffers);
   const declinedOrderIds = useBroadcastStore((state) => state.declinedOrderIds);
+  const highlightOrderId = useNotificationStore((state) => state.highlightOrderId);
 
   // REST polling fallback
   const { data: restBroadcasts, refetch: refetchBroadcasts, isRefetching } = useBroadcastOffersQuery(isOnline);
 
-  // Combine Socket offers and REST fallback offers matching RiderBroadcastPayload
+  // Combine Live Store offers (Socket + Push) and REST fallback offers
   const allOffers: RiderBroadcastPayload[] = useMemo(() => {
-    // 1. Filter live socket offers
-    const validSocketOffers = broadcastOffers.filter((o) => {
-      const id = o.order?.id || (o as any)?.id || (o as any)?.orderId;
-      return id && !useBroadcastStore.getState().isDeclined(id);
-    });
+    if (!isOnline) return [];
 
-    if (validSocketOffers.length > 0) return validSocketOffers;
+    const combinedMap = new Map<string, RiderBroadcastPayload>();
 
-    // 2. Filter REST fallback offers
+    // 1. Process REST fallback offers
     const rawList = Array.isArray(restBroadcasts?.broadcasts)
       ? restBroadcasts.broadcasts
       : Array.isArray((restBroadcasts as any)?.data)
@@ -62,43 +61,53 @@ export default function RiderAvailableScreen() {
       ? restBroadcasts
       : [];
 
-    if (rawList.length > 0) {
-      const mappedOffers: RiderBroadcastPayload[] = [];
-      for (const b of rawList as any[]) {
-        if (!b) continue;
-        const orderObj = b.order || b;
-        const orderId = orderObj?.id || orderObj?._id || b?.orderId || b?.id;
-        if (!orderId || useBroadcastStore.getState().isDeclined(orderId)) continue;
+    for (const b of rawList as any[]) {
+      if (!b) continue;
+      const orderObj = b.order || b;
+      const orderId = String(orderObj?.id || orderObj?._id || b?.orderId || b?.id || "");
+      if (!orderId || useBroadcastStore.getState().isDeclined(orderId)) continue;
 
-        const expTime = b.expiresAt
-          ? new Date(b.expiresAt).getTime()
-          : orderObj?.broadcastExpiresAt
-          ? new Date(orderObj.broadcastExpiresAt).getTime()
-          : Date.now() + 30000;
+      const expTime = b.expiresAt
+        ? new Date(b.expiresAt).getTime()
+        : orderObj?.broadcastExpiresAt
+        ? new Date(orderObj.broadcastExpiresAt).getTime()
+        : Date.now() + 30000;
 
-        mappedOffers.push({
-          order: {
-            id: String(orderId),
-            orderStatus: orderObj.orderStatus || "broadcast",
-            restaurantId: orderObj.restaurantId || "",
-            deliveryAddress: orderObj.deliveryAddress || "Customer address",
-            pinCode: orderObj.pinCode || "",
-            totalAmount: orderObj.totalAmount || 0,
-            riderFee: orderObj.riderFee ?? b.estimatedEarnings ?? 45,
-            deliveryCharge: orderObj.deliveryCharge || 0,
-            paymentMethod: orderObj.paymentMethod || "online",
-            broadcastExpiresAt: expTime,
-            broadcastRadiusKm: b.distanceKm ?? orderObj.broadcastRadiusKm ?? 2,
-            offerDistanceKm: b.distanceKm ?? orderObj.offerDistanceKm ?? 2,
-          },
-          expiresAt: expTime,
-          radiusKm: b.distanceKm ?? orderObj.broadcastRadiusKm ?? 2,
-        });
-      }
-      return mappedOffers;
+      combinedMap.set(orderId, {
+        order: {
+          id: orderId,
+          orderStatus: orderObj.orderStatus || "broadcast",
+          restaurantId: orderObj.restaurantId || "",
+          deliveryAddress: orderObj.deliveryAddress || "Customer address",
+          pinCode: orderObj.pinCode || "",
+          totalAmount: orderObj.totalAmount || 0,
+          riderFee: orderObj.riderFee ?? b.estimatedEarnings ?? 45,
+          deliveryCharge: orderObj.deliveryCharge || 0,
+          paymentMethod: orderObj.paymentMethod || "online",
+          broadcastExpiresAt: expTime,
+          broadcastRadiusKm: b.distanceKm ?? orderObj.broadcastRadiusKm ?? 2,
+          offerDistanceKm: b.distanceKm ?? orderObj.offerDistanceKm ?? 2,
+        },
+        expiresAt: expTime,
+        radiusKm: b.distanceKm ?? orderObj.broadcastRadiusKm ?? 2,
+      });
     }
-    return [];
-  }, [broadcastOffers, restBroadcasts, declinedOrderIds]);
+
+    // 2. Add Live Store offers (overrides / adds realtime socket and push broadcast offers)
+    const validStoreOffers = storeOffers.filter((o) => {
+      const id = String(o.order?.id || (o as any)?.id || (o as any)?.orderId || "");
+      return id && !useBroadcastStore.getState().isDeclined(id);
+    });
+
+    for (const offer of validStoreOffers) {
+      const id = String(offer.order?.id || (offer as any)?.id || (offer as any)?.orderId || "");
+      if (id) {
+        combinedMap.set(id, offer);
+      }
+    }
+
+    return Array.from(combinedMap.values());
+  }, [isOnline, storeOffers, restBroadcasts, declinedOrderIds]);
 
   const handleDecline = useCallback(
     (orderId: string) => {
@@ -106,6 +115,10 @@ export default function RiderAvailableScreen() {
     },
     [declineOffer]
   );
+
+  const handleExpire = useCallback((orderId: string) => {
+    useBroadcastStore.getState().removeBroadcastOffer(orderId);
+  }, []);
 
   return (
     <Screen safeArea={["top"]}>
@@ -157,13 +170,18 @@ export default function RiderAvailableScreen() {
         <FlatList
           data={allOffers}
           keyExtractor={(item, index) => item.order?.id || (item as any)?.id || String(index)}
-          renderItem={({ item }) => (
-            <BroadcastOrderCard
-              data={item}
-              onAccept={acceptOffer}
-              onDecline={handleDecline}
-            />
-          )}
+          renderItem={({ item }) => {
+            const itemId = String(item.order?.id || (item as any)?.id || (item as any)?.orderId || "");
+            return (
+              <BroadcastOrderCard
+                data={item}
+                onAccept={acceptOffer}
+                onDecline={handleDecline}
+                onExpire={handleExpire}
+                isHighlighted={!!highlightOrderId && itemId === String(highlightOrderId)}
+              />
+            );
+          }}
           contentContainerStyle={[
             styles.listContainer,
             { paddingBottom: bottomPadding },

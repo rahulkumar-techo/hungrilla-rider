@@ -96,9 +96,7 @@ export default function RiderSupportScreen() {
   const [ticketMessage, setTicketMessage] = useState("");
 
   const handleCallSupport = () => {
-    Linking.openURL("tel:18001234567").catch((err) =>
-      console.log("Error opening dialer:", err)
-    );
+    Linking.openURL("tel:18001234567").catch(() => {});
   };
   const handleBack = useCallback(() => {
     router.replace("/(tabs)/profile");
@@ -147,7 +145,7 @@ export default function RiderSupportScreen() {
   const handleWhatsApp = () => {
     Linking.openURL(
       "https://wa.me/918001234567?text=Hi%20Hungrilla%20Support,%20I%20am%20a%20delivery%20partner%20and%20need%20assistance."
-    ).catch((err) => console.log("Error opening WhatsApp:", err));
+    ).catch(() => {});
   };
 
   const handleCreateTicket = () => {

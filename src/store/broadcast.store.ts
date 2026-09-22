@@ -3,11 +3,20 @@ import { driverApi } from "@/api/driver.api";
 import { queryClient } from "@/api/query-client";
 import { broadcastsKeys } from "@/hooks/rider/useRiderBroadcast";
 
+import { RiderBroadcastPayload } from "@/utils/socketEvents";
+
 // Auto-expire declined state after 60 seconds (allows re-broadcast if admin re-sends)
 export const DECLINE_TTL_MS = 60 * 1000;
 
-interface BroadcastState {
+export interface BroadcastState {
   declinedOrderIds: Record<string, number>; // orderId -> timestamp
+  broadcastOffers: RiderBroadcastPayload[]; // Live broadcast offers list
+  currentModalBroadcast: RiderBroadcastPayload | null; // For global popup card modal
+
+  addBroadcastOffer: (offer: RiderBroadcastPayload) => void;
+  removeBroadcastOffer: (orderId: string) => void;
+  clearBroadcastOffers: () => void;
+  setModalBroadcast: (broadcast: RiderBroadcastPayload | null) => void;
   declineBroadcast: (orderId: string, reason?: string) => Promise<void>;
   isDeclined: (orderId: string) => boolean;
   undecline: (orderId: string) => void;
@@ -16,6 +25,55 @@ interface BroadcastState {
 
 export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   declinedOrderIds: {},
+  broadcastOffers: [],
+  currentModalBroadcast: null,
+
+  addBroadcastOffer: (offer: RiderBroadcastPayload) => {
+    const orderId = offer?.order?.id || (offer as any)?.id || (offer as any)?.orderId;
+    if (!orderId) return;
+
+    // Clear any previous declined state on receiving a fresh offer
+    get().undecline(orderId);
+
+    set((state) => {
+      const existsIndex = state.broadcastOffers.findIndex(
+        (o) => (o?.order?.id || (o as any)?.id || (o as any)?.orderId) === orderId
+      );
+      let updatedOffers: RiderBroadcastPayload[];
+      if (existsIndex >= 0) {
+        updatedOffers = [...state.broadcastOffers];
+        updatedOffers[existsIndex] = offer;
+      } else {
+        updatedOffers = [offer, ...state.broadcastOffers];
+      }
+
+      return {
+        broadcastOffers: updatedOffers,
+        currentModalBroadcast: offer,
+      };
+    });
+  },
+
+  removeBroadcastOffer: (orderId: string) => {
+    if (!orderId) return;
+    set((state) => ({
+      broadcastOffers: state.broadcastOffers.filter(
+        (o) => (o?.order?.id || (o as any)?.id || (o as any)?.orderId) !== orderId
+      ),
+      currentModalBroadcast:
+        (state.currentModalBroadcast?.order?.id || (state.currentModalBroadcast as any)?.id) === orderId
+          ? null
+          : state.currentModalBroadcast,
+    }));
+  },
+
+  clearBroadcastOffers: () => {
+    set({ broadcastOffers: [], currentModalBroadcast: null });
+  },
+
+  setModalBroadcast: (broadcast: RiderBroadcastPayload | null) => {
+    set({ currentModalBroadcast: broadcast });
+  },
 
   declineBroadcast: async (orderId: string, reason = "distance_too_far") => {
     if (!orderId) return;
