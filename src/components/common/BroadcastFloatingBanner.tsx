@@ -10,7 +10,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { router, usePathname, useSegments } from "expo-router";
 import { useBroadcastStore } from "@/store/broadcast.store";
-import soundService from "@/services/sound.service";
 import { theme } from "@/themes";
 
 export interface BroadcastFloatingBannerProps {
@@ -59,17 +58,6 @@ export default function BroadcastFloatingBanner({
         : new Date(order.broadcastExpiresAt).getTime()
       : 0);
 
-  // Loop alert sound while banner is visible, stop on dismiss/expire/unmount
-  useEffect(() => {
-    if (!orderId || isAvailableScreen) return;
-    soundService.playLoop("alert");
-    Vibration.vibrate(400);
-
-    return () => {
-      soundService.stop("alert");
-    };
-  }, [orderId, isAvailableScreen]);
-
   // 1-second countdown interval with last 5s urgent warning
   useEffect(() => {
     if (!expiresAt) return;
@@ -83,11 +71,9 @@ export default function BroadcastFloatingBanner({
         Vibration.vibrate(100);
       }
 
-      // Automatically dismiss floating alert and stop sound/vibration when timer hits 0
+      // Automatically dismiss floating alert when timer hits 0
       if (remaining <= 0) {
         Vibration.cancel();
-        soundService.stop("alert");
-        soundService.stop("notification");
         if (orderId) {
           useBroadcastStore.getState().removeBroadcastOffer(orderId);
         }

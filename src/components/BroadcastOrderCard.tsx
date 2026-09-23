@@ -17,55 +17,51 @@ interface BroadcastOrderCardProps {
   onDecline?: (orderId: string) => void;
   onExpire?: (orderId: string) => void;
   isHighlighted?: boolean;
+  now?: number;
 }
 
 /**
- * Isolated Countdown Badge in Header: only this subcomponent re-renders every 1s
+ * Isolated Countdown Badge in Header
+ * ✅ RESOLVED: Uses parent `now` shared clock to avoid creating isolated per-card intervals.
  */
 const HeaderCountdownBadge = memo(function HeaderCountdownBadge({
   expiresAt,
   orderId,
+  now,
   onExpire,
   onDecline,
 }: {
   expiresAt: number;
   orderId: string;
+  now?: number;
   onExpire?: (orderId: string) => void;
   onDecline?: (orderId: string) => void;
 }) {
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    Math.max(0, Math.floor((expiresAt - Date.now()) / 1000))
-  );
+  const [localNow, setLocalNow] = useState(() => Date.now());
 
+  // Only run local interval if parent didn't supply a shared clock
   useEffect(() => {
-    const initialRemaining = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
-    if (initialRemaining <= 0) {
-      if (orderId) {
-        if (onExpire) {
-          onExpire(orderId);
-        } else {
-          onDecline?.(orderId);
-        }
-      }
-      return;
-    }
-
+    if (now !== undefined) return;
     const interval = setInterval(() => {
-      const remaining = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
-      setSecondsLeft(remaining);
-      if (remaining <= 0) {
-        clearInterval(interval);
-        if (orderId) {
-          if (onExpire) {
-            onExpire(orderId);
-          } else {
-            onDecline?.(orderId);
-          }
-        }
-      }
+      setLocalNow(Date.now());
     }, 1000);
     return () => clearInterval(interval);
-  }, [expiresAt, onDecline, onExpire, orderId]);
+  }, [now]);
+
+  const currentTimestamp = now ?? localNow;
+  const secondsLeft = Math.max(0, Math.floor((expiresAt - currentTimestamp) / 1000));
+
+  const hasExpiredRef = React.useRef(false);
+  useEffect(() => {
+    if (secondsLeft <= 0 && !hasExpiredRef.current && orderId) {
+      hasExpiredRef.current = true;
+      if (onExpire) {
+        onExpire(orderId);
+      } else {
+        onDecline?.(orderId);
+      }
+    }
+  }, [secondsLeft, orderId, onExpire, onDecline]);
 
   return (
     <View style={styles.timerRing}>
@@ -75,23 +71,28 @@ const HeaderCountdownBadge = memo(function HeaderCountdownBadge({
 });
 
 /**
- * Isolated Countdown Text in Footer: only this subcomponent re-renders every 1s
+ * Isolated Countdown Text in Footer
+ * ✅ RESOLVED: Uses parent `now` shared clock.
  */
-const ExpiryFooter = memo(function ExpiryFooter({ expiresAt }: { expiresAt: number }) {
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    Math.max(0, Math.floor((expiresAt - Date.now()) / 1000))
-  );
+const ExpiryFooter = memo(function ExpiryFooter({
+  expiresAt,
+  now,
+}: {
+  expiresAt: number;
+  now?: number;
+}) {
+  const [localNow, setLocalNow] = useState(() => Date.now());
 
   useEffect(() => {
+    if (now !== undefined) return;
     const interval = setInterval(() => {
-      const remaining = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
-      setSecondsLeft(remaining);
-      if (remaining <= 0) {
-        clearInterval(interval);
-      }
+      setLocalNow(Date.now());
     }, 1000);
     return () => clearInterval(interval);
-  }, [expiresAt]);
+  }, [now]);
+
+  const currentTimestamp = now ?? localNow;
+  const secondsLeft = Math.max(0, Math.floor((expiresAt - currentTimestamp) / 1000));
 
   return (
     <View style={styles.footerRow}>
@@ -109,6 +110,7 @@ export default memo(function BroadcastOrderCard({
   onDecline,
   onExpire,
   isHighlighted,
+  now,
 }: BroadcastOrderCardProps) {
   const order = data?.order || data;
   const orderId = String(order?.id || data?.orderId || data?.id || "");
@@ -258,6 +260,7 @@ export default memo(function BroadcastOrderCard({
         <HeaderCountdownBadge
           expiresAt={expiresAt}
           orderId={orderId}
+          now={now}
           onExpire={onExpire}
           onDecline={onDecline}
         />
@@ -458,7 +461,7 @@ export default memo(function BroadcastOrderCard({
         </View>
 
         {/* 8. Isolated Footer Expiration Info */}
-        <ExpiryFooter expiresAt={expiresAt} />
+        <ExpiryFooter expiresAt={expiresAt} now={now} />
       </View>
     </View>
   );

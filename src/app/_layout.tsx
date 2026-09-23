@@ -6,31 +6,32 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Vibration, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-
-import HungrillaSplash from "@/components/HungrillaSplash";
-import { QueryProvider } from "@/providers/QueryProvider";
-import { useUserStore } from "@/store/user.store";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import { enableScreens } from "react-native-screens";
 
+// Components
+import HungrillaSplash from "@/components/HungrillaSplash";
 import InAppNotificationBannerView from "@/components/InAppNotificationBanner";
-import {
-  BroadcastFloatingBanner,
-  GlobalPermissionPrompt,
-} from "@/components/common";
+import { BroadcastFloatingBanner, GlobalPermissionPrompt } from "@/components/common";
+
+// Providers & Stores
+import { QueryProvider } from "@/providers/QueryProvider";
+import { useUserStore } from "@/store/user.store";
+import { useBroadcastStore } from "@/store/broadcast.store";
+import { useNotificationStore } from "@/services/push-notification/store";
+
+// Services & Hooks
 import { useSocketEvent } from "@/hooks/useSocket";
 import { screenTransition } from "@/lib/screenTransitions";
 import { flushPendingNotification, pushNotificationService } from "@/services/push-notification";
-import { useNotificationStore } from "@/services/push-notification/store";
 import soundService from "@/services/sound.service";
-import { useBroadcastStore } from "@/store/broadcast.store";
 import { theme } from "@/themes";
-import { enableScreens } from 'react-native-screens';
 
 // Keep native splash screen visible while bootstrapping
 void SplashScreen.preventAutoHideAsync();
-//native performace Animations , screen transitions 
-enableScreens(true); // Call this before the app renders
+// Native performance animations, screen transitions
+enableScreens(true);
 
 type BroadcastOrder = {
   id: string;
@@ -56,6 +57,9 @@ export default function RootLayout() {
   const pathname = usePathname();
   const segments = useSegments();
 
+  // ==========================================
+  // STATE & SELECTORS
+  // ==========================================
   const [customAnimDone, setCustomAnimDone] = useState<boolean>(false);
   const isHydrated = useUserStore((state) => state.isHydrated);
   const isAuthenticated = useUserStore((state) => state.isAuthenticated);
@@ -64,33 +68,40 @@ export default function RootLayout() {
 
   const broadcast = useBroadcastStore((state) => state.currentModalBroadcast);
   const setBroadcast = useBroadcastStore((state) => state.setModalBroadcast);
+  const broadcastOffers = useBroadcastStore((state) => state.broadcastOffers);
+
   const isRingingRef = useRef(false);
 
-  // Check if user is currently on the Available Orders screen
+  // Check if user is currently on the Available Orders screen to suppress floating banners
   const isAvailableScreen =
     pathname === "/available" ||
     pathname === "/(tabs)/available" ||
     pathname?.includes("available") ||
     (segments as string[]).includes("available");
 
+  // ==========================================
+  // INITIALIZATION & SETUP
+  // ==========================================
+
+  // 1. Hydrate user session and set system background color
   useEffect(() => {
     useUserStore.getState().hydrateSession();
-
     SystemUI.setBackgroundColorAsync(theme.colors.background.primary).catch((e) =>
       console.warn("SystemUI Error: ", e)
     );
   }, []);
 
+  // 2. Initialize core services (Sound, Push Notifications)
   useEffect(() => {
     soundService.load().catch((e) => console.warn("SoundService load failed:", e));
-    pushNotificationService.initialize().catch((e) => console.warn("PushNotification initialize failed:", e));
+    pushNotificationService.initialize().catch((e) => console.warn("PushNotification init failed:", e));
 
     return () => {
       pushNotificationService.cleanup();
     };
   }, []);
 
-  // Register push notifications token when rider is authenticated
+  // 3. Register push notifications when rider logs in
   useEffect(() => {
     if (isAuthenticated) {
       pushNotificationService.registerForPushNotifications().catch((e) =>
@@ -99,21 +110,22 @@ export default function RootLayout() {
     }
   }, [isAuthenticated]);
 
-  // Flush any pending notifications queued during cold boot once auth session is hydrated
+  // 4. Flush any pending notifications queued during a cold boot
   useEffect(() => {
     if (isHydrated && isAuthenticated) {
       flushPendingNotification();
     }
   }, [isHydrated, isAuthenticated]);
 
-  const appReady = isHydrated;
+  // ==========================================
+  // AUDIO CONTROLLERS (Single Source of Truth)
+  // ==========================================
 
-  const dismissNativeSplash = useCallback(async () => {
-    try {
-      await SplashScreen.hideAsync();
-    } catch (e) {
-      console.warn(e);
-    }
+  const startRinging = useCallback(() => {
+    if (isRingingRef.current) return;
+    isRingingRef.current = true;
+    Vibration.vibrate(400);
+    soundService.playLoop("alert");
   }, []);
 
   const stopRinging = useCallback(() => {
@@ -124,13 +136,46 @@ export default function RootLayout() {
     soundService.stop("notification");
   }, []);
 
-  const playInitialBroadcastAlert = useCallback(() => {
-    isRingingRef.current = true;
-    Vibration.vibrate(400);
-    soundService.playAlert();
-  }, []);
+  // ==========================================
+  // P0.4: CENTRAL SOUND LIFECYCLE MANAGER
+  // ==========================================
 
-  // Listen to incoming broadcast offers (only when authenticated and online)
+  // Reactive sound playback: Start ringing when offers arrive, stop when 0 offers left
+  useEffect(() => {
+    if (broadcastOffers.length > 0 && isOnline && AppState.currentState === "active") {
+      startRinging();
+    } else if (broadcastOffers.length === 0) {
+      stopRinging();
+    }
+  }, [broadcastOffers.length, isOnline, startRinging, stopRinging]);
+
+  // Handle App Background / Foreground transitions to pause/resume sounds
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextAppState) => {
+      if (nextAppState.match(/inactive|background/)) {
+        stopRinging();
+      } else if (nextAppState === "active") {
+        if (
+          useBroadcastStore.getState().broadcastOffers.length > 0 &&
+          useUserStore.getState().user?.isOnline
+        ) {
+          startRinging();
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [stopRinging, startRinging]);
+
+  // Global Unmount Cleanup
+  useEffect(() => {
+    return () => stopRinging();
+  }, [stopRinging]);
+
+  // ==========================================
+  // SOCKET LISTENERS & ROUTING
+  // ==========================================
+
+  // Listen for New Broadcast Offers
   useSocketEvent<BroadcastPayload>("rider:broadcast", (payload) => {
     const currentOnline = useUserStore.getState().user?.isOnline;
     const currentAppState = AppState.currentState;
@@ -140,9 +185,9 @@ export default function RootLayout() {
       useBroadcastStore.getState().addBroadcastOffer(payload);
 
       if (currentAppState === "active") {
-        playInitialBroadcastAlert();
+        startRinging();
       } else {
-        // App is MINIMIZED / BACKGROUND: Show OS notification banner immediately
+        // App is MINIMIZED: Show OS notification banner immediately
         pushNotificationService.scheduleLocalNotification(
           "🛵 New Delivery Broadcast!",
           `Order #${payload.order.id.slice(-6).toUpperCase()} • ₹${payload.order.totalAmount} • Tap to view`,
@@ -158,66 +203,60 @@ export default function RootLayout() {
     }
   });
 
-  // Ensure global modal state is cleared immediately when navigating to Available screen
+  // Listen for Standard In-App Notifications
+  const playStandardNotification = useCallback(() => {
+    if (isAuthenticated) {
+      soundService.playNotification();
+      Vibration.vibrate(300);
+    }
+  }, [isAuthenticated]);
+
+  useSocketEvent("notification:new", playStandardNotification);
+  useSocketEvent("notification", playStandardNotification);
+
+  // ==========================================
+  // UI STATE & MODAL MANAGERS
+  // ==========================================
+
+  // Prevent global modal from showing if the rider is already on the Available screen
   useEffect(() => {
     if (isAvailableScreen && broadcast) {
       setBroadcast(null);
     }
   }, [isAvailableScreen, broadcast, setBroadcast]);
 
-  // If rider toggles to offline, stop ringing and purge broadcast offers and banners
+  // Clean up global state if rider toggles offline
   useEffect(() => {
     if (!isOnline) {
-      if (isRingingRef.current) {
-        stopRinging();
-      }
+      stopRinging();
       setBroadcast(null);
       useBroadcastStore.getState().clearBroadcastOffers();
       useNotificationStore.getState().dismissInAppBanner();
     }
   }, [isOnline, stopRinging, setBroadcast]);
 
-  // Listen to incoming in-app notifications
-  useSocketEvent("notification:new", () => {
-    if (isAuthenticated) {
-      soundService.playNotification();
-      Vibration.vibrate(300);
-    }
-  });
-
-  useSocketEvent("notification", () => {
-    if (isAuthenticated) {
-      soundService.playNotification();
-      Vibration.vibrate(300);
-    }
-  });
-
-  // Auto-stop ringing and dismiss modal when broadcast offer expires
+  // Auto-dismiss the global modal when a single broadcast offer expires
   useEffect(() => {
     if (!broadcast) return;
     const msLeft = broadcast.expiresAt - Date.now();
     const timer = setTimeout(() => {
-      stopRinging();
       setBroadcast(null);
     }, Math.max(0, msLeft));
 
     return () => clearTimeout(timer);
-  }, [broadcast, stopRinging, setBroadcast]);
+  }, [broadcast, setBroadcast]);
 
-  // Stop ringing if app is backgrounded
-  useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state !== "active" && isRingingRef.current) {
-        stopRinging();
-      }
-    });
-    return () => sub.remove();
-  }, [stopRinging]);
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => stopRinging();
-  }, [stopRinging]);
+  // splash screen 
+  const dismissNativeSplash = useCallback(async () => {
+    try {
+      await SplashScreen.hideAsync();
+    } catch (e) {
+      console.warn("Splash screen hide error:", e);
+    }
+  }, []);
+
+  const appReady = isHydrated;
 
   return (
     <KeyboardProvider>
@@ -241,11 +280,11 @@ export default function RootLayout() {
                 {/* Non-blocking floating banner on normal screens (Home, Profile, Done, etc.) */}
                 {!isAvailableScreen && isOnline && (
                   <BroadcastFloatingBanner
-                  onPressView={stopRinging}
-                  onDismiss={stopRinging}
+                    onDismiss={stopRinging}
                   />
                 )}
-                {/* don't display notification when order broadcast */}
+
+                {/* Suppress standard notification banners during a broadcast */}
                 {!broadcast && <InAppNotificationBannerView />}
 
                 {customAnimDone && <GlobalPermissionPrompt />}

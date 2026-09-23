@@ -8,6 +8,9 @@ import { RiderBroadcastPayload } from "@/utils/socketEvents";
 // Auto-expire declined state after 60 seconds (allows re-broadcast if admin re-sends)
 export const DECLINE_TTL_MS = 60 * 1000;
 
+// ADD THIS: Map to track active timers
+const broadcastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
 export interface BroadcastState {
   declinedOrderIds: Record<string, number>; // orderId -> timestamp
   broadcastOffers: RiderBroadcastPayload[]; // Live broadcast offers list
@@ -27,6 +30,8 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
   declinedOrderIds: {},
   broadcastOffers: [],
   currentModalBroadcast: null,
+
+
 
   addBroadcastOffer: (offer: RiderBroadcastPayload) => {
     const orderId = offer?.order?.id || (offer as any)?.id || (offer as any)?.orderId;
@@ -71,14 +76,31 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     // Schedule auto-removal when expiresAt is reached
     if (expTime > Date.now()) {
       const msLeft = expTime - Date.now();
-      setTimeout(() => {
+
+      // Clear any existing timer for this order before creating a new one
+      const existingTimer = broadcastTimers.get(orderId);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+      }
+
+      // Create new timer and store it in the Map
+      const timer = setTimeout(() => {
         get().removeBroadcastOffer(orderId);
+        broadcastTimers.delete(orderId); // Clean up map when it fires naturally
       }, msLeft + 200);
+
+      broadcastTimers.set(orderId, timer);
     }
   },
 
   removeBroadcastOffer: (orderId: string) => {
     if (!orderId) return;
+    //  Cancel the timer if the offer is removed early
+    const timer = broadcastTimers.get(orderId);
+    if (timer) {
+      clearTimeout(timer);
+      broadcastTimers.delete(orderId);
+    }
     set((state) => ({
       broadcastOffers: state.broadcastOffers.filter(
         (o) => (o?.order?.id || (o as any)?.id || (o as any)?.orderId) !== orderId
@@ -110,10 +132,13 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
         }
         return old;
       });
-    } catch {}
+    } catch { }
   },
 
   clearBroadcastOffers: () => {
+    //  Cancel all pending timers
+    broadcastTimers.forEach((timer) => clearTimeout(timer));
+    broadcastTimers.clear();
     set({ broadcastOffers: [], currentModalBroadcast: null });
   },
 
@@ -149,7 +174,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
         }
         return old;
       });
-    } catch {}
+    } catch { }
 
     // 3. Inform Backend API
     try {
@@ -161,7 +186,7 @@ export const useBroadcastStore = create<BroadcastState>((set, get) => ({
     // 4. Invalidate query to ensure fresh state
     try {
       queryClient.invalidateQueries({ queryKey: broadcastsKeys.all });
-    } catch {}
+    } catch { }
   },
 
   isDeclined: (orderId: string) => {
