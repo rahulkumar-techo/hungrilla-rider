@@ -1,33 +1,45 @@
-name: CI Pipeline
+name: CI, Build & Telegram Notifications
 
 on:
   push:
     branches: [main, master, develop]
   pull_request:
     branches: [main, master, develop]
+  workflow_dispatch:
+    inputs:
+      clean_cache:
+        description: "Force clear build cache"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-jobs:
-  validate:
-    name: Typecheck, Lint & Build
-    runs-on: ubuntu-latest
+env:
+  EXPO_PUBLIC_API_URL: https://hungrilla.com/api
+  EXPO_SOCKET_URL: wss://hungrilla.com
+  EAS_SKIP_AUTO_FINGERPRINT: "1"
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
 
-    env:
-      EXPO_PUBLIC_API_URL: https://hungrilla.com/api
-      EXPO_SOCKET_URL: wss://hungrilla.com
-      EAS_SKIP_AUTO_FINGERPRINT: "1"
+jobs:
+  # ============================================================================
+  # 1. Validation & Quality Checks
+  # ============================================================================
+  validate:
+    name: 🔍 Quality & Typecheck
+    runs-on: ubuntu-latest
 
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
 
-      - name: ⚙️ Setup Node.js
+      - name: ⚙️ Setup Node.js 22 LTS
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: 📦 Install dependencies
@@ -42,5 +54,250 @@ jobs:
       - name: 🩺 Expo Doctor Check
         run: npx expo-doctor
 
-      - name: 🏗️ Export Android Bundle (Hermes)
+      - name: 🏗️ Export Android JS Bundle
         run: npx expo export --platform android
+
+  # ============================================================================
+  # 2. Android APK Build with EAS Local / Gradle & Caching
+  # ============================================================================
+  build-android:
+    name: 🤖 Build Android APK
+    needs: validate
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: ⚙️ Setup Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "zulu"
+          java-version: "17"
+
+      - name: ⚙️ Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 📦 Install dependencies
+        run: npm ci
+
+      - name: 🚀 Setup EAS & Expo CLI
+        run: |
+          npm install -g eas-cli expo-cli
+
+      - name: 🧹 Clear Cache If Requested
+        if: ${{ inputs.clean_cache }}
+        run: |
+          echo "Force clearing local Gradle and Android cache..."
+          rm -rf ~/.gradle/caches/
+          rm -rf ~/.gradle/wrapper/
+          rm -rf android/.gradle/
+          rm -rf android/app/build/
+
+      - name: 🔧 Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          cache-read-only: false
+
+      - name: 🔑 Make Gradlew Executable
+        run: chmod +x ./android/gradlew
+
+      - name: 🏗️ Build Android APK (EAS Local / Gradle Fallback)
+        id: build_apk
+        run: |
+          echo "Starting Android APK build..."
+          BUILD_SUCCESS=false
+
+          # 1. Try EAS Local Build if possible
+          if eas build --platform android --profile preview --local --output=hungrilla-rider-android.apk --non-interactive; then
+            echo "EAS local build succeeded!"
+            BUILD_SUCCESS=true
+          else
+            echo "EAS local build step failed or skipped, falling back to direct Gradle build..."
+            cd android
+            # Clean if previous build cache had issues
+            ./gradlew clean --no-daemon || true
+            ./gradlew assembleDebug --no-daemon
+            cd ..
+            BUILD_SUCCESS=true
+          fi
+
+      - name: 📦 Locate Generated APK
+        id: find_apk
+        run: |
+          if [ -f "hungrilla-rider-android.apk" ]; then
+            APK_PATH="hungrilla-rider-android.apk"
+          else
+            APK_PATH=$(find android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          fi
+          echo "Found APK: $APK_PATH"
+          echo "apk_path=$APK_PATH" >> $GITHUB_OUTPUT
+          echo "apk_filename=$(basename "$APK_PATH")" >> $GITHUB_OUTPUT
+          echo "apk_size=$(du -h "$APK_PATH" | cut -f1)" >> $GITHUB_OUTPUT
+
+      - name: 🚀 Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hungrilla-rider-android-development.apk
+          path: ${{ steps.find_apk.outputs.apk_path }}
+          retention-days: 30
+
+      # ------------------------------------------------------------------------
+      # Telegram Notification on Success
+      # ------------------------------------------------------------------------
+      - name: 📢 Telegram Notification (Android Success)
+        if: success()
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "ℹ️ TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret not set. Skipping Telegram notification."
+            exit 0
+          fi
+
+          COMMIT_MSG=$(git log -1 --pretty=%B | head -n 1)
+          COMMIT_AUTHOR=$(git log -1 --pretty=%an)
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          APK_SIZE="${{ steps.find_apk.outputs.apk_size }}"
+
+          MSG="🎉 <b>Hungrilla Rider - Android APK Ready!</b>%0A%0A"
+          MSG+="📱 <b>Platform:</b> Android (Debug/Preview APK)%0A"
+          MSG+="📦 <b>File Size:</b> ${APK_SIZE}%0A"
+          MSG+="🌿 <b>Branch:</b> <code>${{ github.ref_name }}</code>%0A"
+          MSG+="👤 <b>Author:</b> ${COMMIT_AUTHOR}%0A"
+          MSG+="📝 <b>Commit:</b> <i>${COMMIT_MSG}</i>%0A%0A"
+          MSG+="📥 <a href='${RUN_URL}'>Download APK from GitHub Actions</a>"
+
+          # Send Text Message
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "parse_mode=HTML" \
+            -d "text=${MSG}"
+
+          # If APK is within Telegram upload limit (~50MB), send directly as document
+          APK_FILE="${{ steps.find_apk.outputs.apk_path }}"
+          if [ -f "$APK_FILE" ]; then
+            FILE_BYTES=$(wc -c < "$APK_FILE")
+            if [ "$FILE_BYTES" -le 48000000 ]; then
+              echo "Uploading APK file directly to Telegram chat..."
+              curl -s -F chat_id="${TELEGRAM_CHAT_ID}" \
+                   -F caption="📱 Hungrilla Rider Android APK (${{ github.ref_name }})" \
+                   -F document=@"${APK_FILE}" \
+                   "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" || true
+            fi
+          fi
+
+      # ------------------------------------------------------------------------
+      # Telegram Notification on Failure
+      # ------------------------------------------------------------------------
+      - name: 🚨 Telegram Notification (Android Failure)
+        if: failure()
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            exit 0
+          fi
+
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          FAIL_MSG="❌ <b>Hungrilla Rider - Android Build FAILED!</b>%0A%0A"
+          FAIL_MSG+="🌿 <b>Branch:</b> <code>${{ github.ref_name }}</code>%0A"
+          FAIL_MSG+="🔗 <a href='${RUN_URL}'>View Failed Build Logs</a>"
+
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "parse_mode=HTML" \
+            -d "text=${FAIL_MSG}"
+
+  # ============================================================================
+  # 3. iOS Build (Prebuild & Simulator App) with Caching
+  # ============================================================================
+  build-ios:
+    name: 🍎 Build iOS App
+    needs: validate
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-14
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: ⚙️ Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 📦 Install dependencies
+        run: npm ci
+
+      - name: ⚙️ Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: 🚀 Setup Expo CLI
+        run: npm install -g eas-cli expo-cli
+
+      - name: 🏗️ Generate iOS Native Project (Prebuild)
+        run: npx expo prebuild --platform ios --clean
+
+      - name: 📦 Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: ${{ runner.os }}-pods-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
+      - name: 📦 Install CocoaPods
+        run: |
+          cd ios
+          pod install --repo-update || pod install
+
+      - name: 🔨 Build iOS Development Simulator App
+        run: |
+          cd ios
+          xcodebuild -workspace HungrillaRider.xcworkspace \
+            -scheme HungrillaRider \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            clean build
+
+      - name: 📦 Package iOS App
+        run: |
+          mkdir -p output
+          tar -czf output/HungrillaRider-ios-development.tar.gz -C ios/build/Build/Products/Debug-iphonesimulator HungrillaRider.app
+
+      - name: 🚀 Upload iOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hungrilla-rider-ios-development.tar.gz
+          path: output/HungrillaRider-ios-development.tar.gz
+          retention-days: 30
+
+      # ------------------------------------------------------------------------
+      # Telegram Notification on iOS Success
+      # ------------------------------------------------------------------------
+      - name: 📢 Telegram Notification (iOS Success)
+        if: success()
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            exit 0
+          fi
+
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MSG="🍎 <b>Hungrilla Rider - iOS Build Ready!</b>%0A%0A"
+          MSG+="📱 <b>Platform:</b> iOS (Simulator / Development Archive)%0A"
+          MSG+="🌿 <b>Branch:</b> <code>${{ github.ref_name }}</code>%0A"
+          MSG+="📥 <a href='${RUN_URL}'>Download iOS Build from GitHub Actions</a>"
+
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "parse_mode=HTML" \
+            -d "text=${MSG}"

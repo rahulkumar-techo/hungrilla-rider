@@ -1,14 +1,20 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
+  LayoutAnimation,
   Modal,
+  Platform,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { theme } from "@/themes";
 
@@ -31,84 +37,167 @@ export default function OrderIncidentModal({
   onSubmit,
   isPending = false,
 }: OrderIncidentModalProps) {
+  const insets = useSafeAreaInsets();
   const [incidentType, setIncidentType] = useState<IncidentType>("vehicle_breakdown");
   const [incidentDesc, setIncidentDesc] = useState("");
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setKeyboardHeight(e.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const handleShow = () => {
+    setIncidentType("vehicle_breakdown");
+    setIncidentDesc("");
+    setKeyboardHeight(0);
+  };
+
+  const handleClose = () => {
+    Keyboard.dismiss();
+    setKeyboardHeight(0);
+    setIncidentDesc("");
+    onClose();
+  };
 
   const handleSubmit = () => {
     if (!incidentDesc.trim()) {
       Alert.alert("Description Required", "Please briefly explain the issue.");
       return;
     }
+    Keyboard.dismiss();
+    setKeyboardHeight(0);
     onSubmit(incidentType, incidentDesc.trim());
+    setIncidentDesc("");
   };
 
+  const bottomPadding = Math.max(insets.bottom, 16) + 12;
+  const sheetBottomPadding = keyboardHeight > 0 ? 16 : bottomPadding;
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalSheet}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={handleClose}
+      onShow={handleShow}
+    >
+      <View
+        style={[
+          styles.modalOverlay,
+          { paddingBottom: keyboardHeight > 0 ? keyboardHeight : 0 },
+        ]}
+      >
+        {/* Backdrop press to dismiss keyboard or close */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+
+        {/* Modal Bottom Sheet */}
+        <View
+          style={[
+            styles.modalSheet,
+            { paddingBottom: sheetBottomPadding },
+          ]}
+        >
+          {/* Top Drag Handle */}
+          <View style={styles.dragHandle} />
+
+          {/* Header */}
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleRow}>
-              <Ionicons name="construct" size={20} color="#D97706" />
+              <View style={styles.iconCircle}>
+                <Ionicons name="construct" size={20} color="#D97706" />
+              </View>
               <Text style={styles.modalTitle}>Report Order Issue</Text>
             </View>
-            <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-              <Ionicons name="close" size={22} color="#6B7280" />
+            <TouchableOpacity
+              onPress={handleClose}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              style={styles.closeBtn}
+            >
+              <Ionicons name="close" size={18} color="#6B7280" />
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.modalSub}>
-            Inform dispatch and fleet support about breakdown, accident, or delay.
-          </Text>
-
-          <Text style={styles.inputLabel}>Incident Type</Text>
-          <View style={styles.optionRow}>
-            {[
-              { id: "vehicle_breakdown", label: "Vehicle Breakdown" },
-              { id: "accident", label: "Accident / Injury" },
-              { id: "traffic_delay", label: "Heavy Traffic" },
-              { id: "food_spill", label: "Food Spilled" },
-            ].map((t) => (
-              <TouchableOpacity
-                key={t.id}
-                style={[
-                  styles.optionChip,
-                  incidentType === t.id && styles.optionChipActive,
-                ]}
-                onPress={() => setIncidentType(t.id as IncidentType)}
-              >
-                <Text
-                  style={[
-                    styles.optionChipText,
-                    incidentType === t.id && styles.optionChipTextActive,
-                  ]}
-                >
-                  {t.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          <Text style={styles.inputLabel}>Details & Notes</Text>
-          <TextInput
-            style={styles.modalInput}
-            placeholder="Explain the situation briefly..."
-            multiline
-            value={incidentDesc}
-            onChangeText={setIncidentDesc}
-          />
-
-          <TouchableOpacity
-            style={styles.modalActionBtn}
-            onPress={handleSubmit}
-            disabled={isPending}
-            activeOpacity={0.85}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            bounces={false}
+            contentContainerStyle={styles.scrollContent}
           >
-            {isPending ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={styles.modalActionBtnText}>Submit Report</Text>
-            )}
-          </TouchableOpacity>
+            <Text style={styles.modalSub}>
+              Inform dispatch and fleet support about breakdown, accident, or delay.
+            </Text>
+
+            <Text style={styles.inputLabel}>Incident Type</Text>
+            <View style={styles.optionRow}>
+              {[
+                { id: "vehicle_breakdown", label: "Vehicle Breakdown" },
+                { id: "accident", label: "Accident / Injury" },
+                { id: "traffic_delay", label: "Heavy Traffic" },
+                { id: "food_spill", label: "Food Spilled" },
+              ].map((t) => (
+                <TouchableOpacity
+                  key={t.id}
+                  style={[
+                    styles.optionChip,
+                    incidentType === t.id && styles.optionChipActive,
+                  ]}
+                  onPress={() => setIncidentType(t.id as IncidentType)}
+                >
+                  <Text
+                    style={[
+                      styles.optionChipText,
+                      incidentType === t.id && styles.optionChipTextActive,
+                    ]}
+                  >
+                    {t.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.inputLabel}>Details & Notes</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Explain the situation briefly..."
+              placeholderTextColor="#9CA3AF"
+              multiline
+              numberOfLines={3}
+              value={incidentDesc}
+              onChangeText={setIncidentDesc}
+              returnKeyType="default"
+              blurOnSubmit={false}
+            />
+
+            <TouchableOpacity
+              style={styles.modalActionBtn}
+              onPress={handleSubmit}
+              disabled={isPending}
+              activeOpacity={0.85}
+            >
+              {isPending ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.modalActionBtnText}>Submit Report</Text>
+              )}
+            </TouchableOpacity>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -125,8 +214,17 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    padding: 20,
-    paddingBottom: 32,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    maxHeight: "85%",
+  },
+  dragHandle: {
+    width: 40,
+    height: 4,
+    backgroundColor: "#E5E7EB",
+    borderRadius: 2,
+    alignSelf: "center",
+    marginBottom: 12,
   },
   modalHeader: {
     flexDirection: "row",
@@ -139,10 +237,29 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  iconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#FEF3C7",
+    justifyContent: "center",
+    alignItems: "center",
+  },
   modalTitle: {
     fontSize: 18,
     fontFamily: theme.typography.family.bold,
     color: "#111827",
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#F3F4F6",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  scrollContent: {
+    paddingBottom: 8,
   },
   modalSub: {
     fontSize: 13,
@@ -187,7 +304,8 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.family.bold,
   },
   modalInput: {
-    height: 80,
+    minHeight: 80,
+    maxHeight: 120,
     backgroundColor: "#F9FAFB",
     borderWidth: 1,
     borderColor: "#E5E7EB",
