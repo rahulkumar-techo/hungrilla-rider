@@ -11,9 +11,6 @@
       "bundleIdentifier": "com.bnintelhub.hungrillarider",
       "supportsTablet": false,
       "icon": "./assets/app-icons/icon.png",
-      "config": {
-        "googleMapsApiKey": "AIzaSyB_C2Sc3ez61ZcbdKYrFYH6Yyax8pbyXNY"
-      },
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Hungrilla Rider needs your location to navigate to pickup restaurants and customer dropoff locations.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Hungrilla Rider tracks your location in real-time to assign nearby delivery orders and update customers.",

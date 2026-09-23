@@ -98,6 +98,9 @@ jobs:
           rm -rf android/.gradle/
           rm -rf android/app/build/
 
+      - name: 🏗️ Generate Android Native Project (Prebuild)
+        run: npx expo prebuild --platform android --clean
+
       - name: 🔧 Setup Gradle Cache
         uses: gradle/actions/setup-gradle@v3
         with:
