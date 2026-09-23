@@ -119,6 +119,7 @@ jobs:
         run: |
           cat >> android/gradle.properties <<'EOF'
           reactNativeArchitectures=arm64-v8a
+          expo.inlineModules.watchedDirectories=[]
           org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=512m
           org.gradle.workers.max=2
           org.gradle.parallel=false
