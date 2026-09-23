@@ -92,15 +92,21 @@ export default function MapNavigationScreen() {
 
   // Keep stable refs to avoid recreating the location watcher on state/prop changes
   const isFollowingRiderRef = useRef(isFollowingRider);
-  isFollowingRiderRef.current = isFollowingRider;
-
   const orderIdRef = useRef(orderId);
-  orderIdRef.current = orderId;
-
   const emitLocationRef = useRef(emitLocation);
-  emitLocationRef.current = emitLocation;
-
   const lastApiLocationSentTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    isFollowingRiderRef.current = isFollowingRider;
+  }, [isFollowingRider]);
+
+  useEffect(() => {
+    orderIdRef.current = orderId;
+  }, [orderId]);
+
+  useEffect(() => {
+    emitLocationRef.current = emitLocation;
+  }, [emitLocation]);
 
   // Determine active target (Pickup from Restaurant vs Dropoff at Customer)
   const isPickupPhase = useMemo(() => {
@@ -172,7 +178,10 @@ export default function MapNavigationScreen() {
   });
 
   const updateLocationMutationRef = useRef(updateLocationMutation);
-  updateLocationMutationRef.current = updateLocationMutation;
+
+  useEffect(() => {
+    updateLocationMutationRef.current = updateLocationMutation;
+  }, [updateLocationMutation]);
 
   const updateStatusMutation = useMutation({
     mutationFn: (payload: { orderId: string; status: DeliveryOrderStatus }) =>
@@ -392,7 +401,7 @@ export default function MapNavigationScreen() {
         err?.response?.data?.message || err?.message || "Could not update order status. Please try again."
       );
     }
-  }, [order?.id, updateStatusMutation]);
+  }, [order, updateStatusMutation]);
 
   const handleBackToOrderDetails = useCallback(() => {
     try {
@@ -405,7 +414,7 @@ export default function MapNavigationScreen() {
       } else {
         router.back();
       }
-    } catch (err) {
+    } catch {
       router.back();
     }
   }, [orderId]);
