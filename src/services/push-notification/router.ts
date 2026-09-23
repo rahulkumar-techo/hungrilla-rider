@@ -76,26 +76,26 @@ export function handleNotification(
 
     case "order_assigned":
     case "order":
-      handleOrderAssigned(data, context, isTapAction);
+      handleOrderAssigned(data, context, isTapAction, displayTitle, displayBody);
       break;
 
     case "payout":
     case "earnings":
-      handlePayout(data, context);
+      handlePayout(data, context, isTapAction, displayTitle, displayBody);
       break;
 
     case "system":
     case "notification":
-      handleSystemNotification(data, context);
+      handleSystemNotification(data, context, isTapAction, displayTitle, displayBody);
       break;
 
     default:
       if (data.screen === "available") {
-        handleOrderBroadcast(data, context, isTapAction, title, body);
+        handleOrderBroadcast(data, context, isTapAction, displayTitle, displayBody);
       } else if (data.screen === "activeOrderDetails") {
-        handleOrderAssigned(data, context, isTapAction);
+        handleOrderAssigned(data, context, isTapAction, displayTitle, displayBody);
       } else if (data.screen === "done") {
-        handlePayout(data, context);
+        handlePayout(data, context, isTapAction, displayTitle, displayBody);
       } else if (data.url) {
         router.push(data.url as any);
       } else {
@@ -109,7 +109,11 @@ export function handleNotification(
 
 /**
  * Replays any pending notification that arrived before authentication was hydrated.
- * Call this when user login succeeds or when root session hydration completes.
+ * Call this when root session hydration and router navigation are fully mounted.
+ * 
+ * ✅ RESOLVED: Explicit Navigation Readiness
+ * Removed the arbitrary `setTimeout(..., 400)` race condition. Navigation is triggered
+ * directly now that RootLayout guarantees `isNavigationReady` via `useRootNavigationState()`.
  */
 export function flushPendingNotification(): void {
   const pending = useNotificationStore.getState().pendingNotification;
@@ -122,8 +126,6 @@ export function flushPendingNotification(): void {
 
   useNotificationStore.getState().clearPendingNotification();
 
-  // Small timeout to guarantee navigation container is completely interactive
-  setTimeout(() => {
-    handleNotification(pending.data, true, pending.title, pending.body);
-  }, 400);
+  // Replay immediately now that navigation container is verified ready
+  handleNotification(pending.data, true, pending.title, pending.body);
 }

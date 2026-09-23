@@ -13,6 +13,10 @@ interface NotificationStoreState {
   dismissInAppBanner: () => void;
 }
 
+let bannerTimeout: ReturnType<typeof setTimeout> | null = null;
+let highlightTimeout: ReturnType<typeof setTimeout> | null = null;
+
+
 export const useNotificationStore = create<NotificationStoreState>((set, get) => ({
   pendingNotification: null,
   highlightOrderId: null,
@@ -34,18 +38,30 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
   },
 
   setHighlightOrderId: (orderId) => {
+    // Clear any previous pending highlight timeout
+    if (highlightTimeout) {
+      clearTimeout(highlightTimeout);
+      highlightTimeout = null;
+    }
+
     set({ highlightOrderId: orderId });
+
     if (orderId) {
       // Auto-clear highlight after 8 seconds
-      setTimeout(() => {
-        if (get().highlightOrderId === orderId) {
-          set({ highlightOrderId: null });
-        }
+      highlightTimeout = setTimeout(() => {
+        set({ highlightOrderId: null });
+        highlightTimeout = null;
       }, 8000);
     }
   },
 
   showInAppBanner: (banner, durationMs = 6000) => {
+    // Clear any previous pending banner timeout
+    if (bannerTimeout) {
+      clearTimeout(bannerTimeout);
+      bannerTimeout = null;
+    }
+
     const id = `banner-${Date.now()}`;
     const expiresAt = Date.now() + durationMs;
 
@@ -57,14 +73,18 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
       },
     });
 
-    setTimeout(() => {
-      if (get().inAppBanner?.id === id) {
-        set({ inAppBanner: null });
-      }
+    bannerTimeout = setTimeout(() => {
+      set({ inAppBanner: null });
+      bannerTimeout = null;
     }, durationMs);
   },
 
   dismissInAppBanner: () => {
+    // Cancel the timer immediately on manual dismiss
+    if (bannerTimeout) {
+      clearTimeout(bannerTimeout);
+      bannerTimeout = null;
+    }
     set({ inAppBanner: null });
   },
 }));

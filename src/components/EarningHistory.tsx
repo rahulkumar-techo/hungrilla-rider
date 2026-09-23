@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { memo, useCallback, useMemo, useState } from "react";
 import {
     ActivityIndicator,
     StyleSheet,
@@ -117,13 +117,14 @@ interface PaginationControlProps {
     onNext: () => void;
 }
 
-const PaginationControl = ({
+// ✅ RESOLVED: Memoize PaginationControl to prevent unnecessary re-renders when parent state updates
+const PaginationControl = memo(function PaginationControl({
     currentPage,
     totalPages,
     totalItems,
     onPrev,
     onNext,
-}: PaginationControlProps) => {
+}: PaginationControlProps) {
     if (totalPages <= 1) return null;
 
     return (
@@ -170,7 +171,7 @@ const PaginationControl = ({
             </TouchableOpacity>
         </View>
     );
-};
+});
 
 interface EarningHistoryProps {
     style?: ViewStyle | ViewStyle[];
@@ -192,38 +193,57 @@ const EarningHistory = ({ style }: EarningHistoryProps) => {
     const earnings: RiderEarningsData | undefined =
         rawEarnings?.earnings || rawEarnings?.data || (rawEarnings?.totalEarnings !== undefined ? (rawEarnings as any) : undefined);
 
-    const recentEarnings = Array.isArray(earnings?.recentEarnings) && earnings.recentEarnings.length > 0
-        ? earnings.recentEarnings
-        : Array.isArray(earnings?.trips)
-        ? earnings.trips
-        : [];
+    // ✅ RESOLVED: Memoize trips sorting descending to avoid repeated array copy & date parsing on hot renders
+    const allSortedTrips = useMemo(() => {
+        const trips = Array.isArray(earnings?.recentEarnings) && earnings.recentEarnings.length > 0
+            ? earnings.recentEarnings
+            : Array.isArray(earnings?.trips)
+            ? earnings.trips
+            : [];
 
-    // Sort all trips descending
-    const allSortedTrips = [...recentEarnings].sort(
-        (a, b) =>
-            new Date(b?.createdAt ?? 0).getTime() -
-            new Date(a?.createdAt ?? 0).getTime()
-    );
+        return [...trips].sort(
+            (a, b) =>
+                new Date(b?.createdAt ?? 0).getTime() -
+                new Date(a?.createdAt ?? 0).getTime()
+        );
+    }, [earnings]);
 
     // Trip pagination
     const totalTripPages = Math.max(1, Math.ceil(allSortedTrips.length / ITEMS_PER_PAGE));
     const safeTripPage = Math.min(tripPage, totalTripPages);
-    const currentTrips = allSortedTrips.slice((safeTripPage - 1) * ITEMS_PER_PAGE, safeTripPage * ITEMS_PER_PAGE);
-    const groupedTrips = groupTripsByDate(currentTrips);
+
+    // ✅ RESOLVED: Memoize current page slice & date grouping
+    const groupedTrips = useMemo(() => {
+        const currentTrips = allSortedTrips.slice((safeTripPage - 1) * ITEMS_PER_PAGE, safeTripPage * ITEMS_PER_PAGE);
+        return groupTripsByDate(currentTrips);
+    }, [allSortedTrips, safeTripPage]);
 
     const breakdown = earnings?.breakdown;
     const payouts = Array.isArray(payoutsData?.payouts) ? payoutsData.payouts : [];
     
-    // Sort all deposits descending
-    const allDeposits: CashDepositItem[] = Array.isArray(depositsData?.deposits) ? depositsData.deposits : [];
-    const sortedDeposits = [...allDeposits].sort(
-        (a, b) => new Date(b?.createdAt ?? 0).getTime() - new Date(a?.createdAt ?? 0).getTime()
-    );
+    // ✅ RESOLVED: Memoize deposits sorting descending
+    const sortedDeposits = useMemo(() => {
+        const allDeposits: CashDepositItem[] = Array.isArray(depositsData?.deposits) ? depositsData.deposits : [];
+        return [...allDeposits].sort(
+            (a, b) => new Date(b?.createdAt ?? 0).getTime() - new Date(a?.createdAt ?? 0).getTime()
+        );
+    }, [depositsData]);
 
     // Deposit pagination
     const totalDepositPages = Math.max(1, Math.ceil(sortedDeposits.length / ITEMS_PER_PAGE));
     const safeDepositPage = Math.min(depositPage, totalDepositPages);
-    const currentDeposits = sortedDeposits.slice((safeDepositPage - 1) * ITEMS_PER_PAGE, safeDepositPage * ITEMS_PER_PAGE);
+
+    // ✅ RESOLVED: Memoize current page slice for deposits
+    const currentDeposits = useMemo(() => {
+        return sortedDeposits.slice((safeDepositPage - 1) * ITEMS_PER_PAGE, safeDepositPage * ITEMS_PER_PAGE);
+    }, [sortedDeposits, safeDepositPage]);
+
+    // ✅ RESOLVED: Stable pagination callbacks to preserve PaginationControl memoization
+    const handlePrevTripPage = useCallback(() => setTripPage((p) => Math.max(1, p - 1)), []);
+    const handleNextTripPage = useCallback(() => setTripPage((p) => Math.min(totalTripPages, p + 1)), [totalTripPages]);
+
+    const handlePrevDepositPage = useCallback(() => setDepositPage((p) => Math.max(1, p - 1)), []);
+    const handleNextDepositPage = useCallback(() => setDepositPage((p) => Math.min(totalDepositPages, p + 1)), [totalDepositPages]);
 
     const netEarnings = earnings?.netEarnings ?? earnings?.totalEarnings ?? 0;
     const todayEarnings = earnings?.todayEarnings ?? 0;
@@ -355,8 +375,8 @@ const EarningHistory = ({ style }: EarningHistoryProps) => {
                                 currentPage={safeTripPage}
                                 totalPages={totalTripPages}
                                 totalItems={allSortedTrips.length}
-                                onPrev={() => setTripPage((p) => Math.max(1, p - 1))}
-                                onNext={() => setTripPage((p) => Math.min(totalTripPages, p + 1))}
+                                onPrev={handlePrevTripPage}
+                                onNext={handleNextTripPage}
                             />
                         </View>
                     )}
@@ -532,8 +552,8 @@ const EarningHistory = ({ style }: EarningHistoryProps) => {
                                 currentPage={safeDepositPage}
                                 totalPages={totalDepositPages}
                                 totalItems={sortedDeposits.length}
-                                onPrev={() => setDepositPage((p) => Math.max(1, p - 1))}
-                                onNext={() => setDepositPage((p) => Math.min(totalDepositPages, p + 1))}
+                                onPrev={handlePrevDepositPage}
+                                onNext={handleNextDepositPage}
                             />
                         </View>
                     )}

@@ -1,4 +1,4 @@
-import { Stack, usePathname, useSegments } from "expo-router";
+import { Stack, usePathname, useRootNavigationState, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
@@ -56,6 +56,8 @@ type BroadcastPayload = {
 export default function RootLayout() {
   const pathname = usePathname();
   const segments = useSegments();
+  const rootNavigationState = useRootNavigationState();
+  const isNavigationReady = !!rootNavigationState?.key;
 
   // ==========================================
   // STATE & SELECTORS
@@ -110,12 +112,13 @@ export default function RootLayout() {
     }
   }, [isAuthenticated]);
 
-  // 4. Flush any pending notifications queued during a cold boot
+  // 4. Flush any pending notifications once navigation tree, auth, and session hydration are ready
+  // ✅ RESOLVED: Navigation Readiness State (Eliminated arbitrary setTimeout 400ms race condition)
   useEffect(() => {
-    if (isHydrated && isAuthenticated) {
+    if (isHydrated && isAuthenticated && isNavigationReady) {
       flushPendingNotification();
     }
-  }, [isHydrated, isAuthenticated]);
+  }, [isHydrated, isAuthenticated, isNavigationReady]);
 
   // ==========================================
   // AUDIO CONTROLLERS (Single Source of Truth)

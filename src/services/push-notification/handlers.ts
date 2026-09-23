@@ -89,16 +89,23 @@ export function handleOrderBroadcast(
 
 /**
  * Handles order assigned notification:
- * Navigates rider to the active trip details screen.
+ * - If rider explicitly tapped the notification: navigates directly to /activeOrderDetails (or /(tabs)/active).
+ * - If incoming in foreground on another screen: invalidates queries and shows a non-intrusive in-app banner with tap-to-view action, avoiding sudden disruptive navigation.
+ * - Always invalidates active trip queries so UI stays fresh.
+ * 
+ * ✅ RESOLVED: UX Protection & State Machine Alignment
+ * No aggressive navigation hijacking while user is active on another screen.
  */
 export function handleOrderAssigned(
   data: StandardNotificationData,
   context: NavigationContext,
-  isTapAction = false
+  isTapAction = false,
+  title?: string | null,
+  body?: string | null
 ): void {
   const orderId = data.orderId;
 
-  // Invalidate active delivery queries
+  // Invalidate active delivery queries to keep state synchronized
   try {
     queryClient.invalidateQueries({ queryKey: ["deliveryOrders"] });
     queryClient.invalidateQueries({ queryKey: ["earnings"] });
@@ -109,39 +116,82 @@ export function handleOrderAssigned(
     console.warn("⚠️ [NotificationHandler] Failed to invalidate active order queries:", err);
   }
 
-  if (orderId) {
-    router.push({
-      pathname: "/activeOrderDetails" as any,
-      params: { orderId },
+  // 1. Explicit User Tap Action: Navigate to order details
+  if (isTapAction) {
+    if (orderId) {
+      router.push({
+        pathname: "/activeOrderDetails" as any,
+        params: { orderId },
+      });
+    } else {
+      router.push("/(tabs)/active" as any);
+    }
+    return;
+  }
+
+  // 2. Incoming in foreground while on another screen: Show non-intrusive banner
+  const isOnActiveOrderScreen =
+    context.currentPathname?.includes("activeOrderDetails") ||
+    context.currentPathname?.includes("mapNavigation");
+
+  if (!isOnActiveOrderScreen) {
+    useNotificationStore.getState().showInAppBanner({
+      title: title || "🛵 New Order Assigned!",
+      body: body || (orderId ? `Order #${orderId.slice(-6).toUpperCase()} assigned to you. Tap to view.` : "New active delivery assigned."),
+      orderId,
+      screen: "activeOrderDetails",
+      type: "order_assigned",
     });
-  } else {
-    router.push("/(tabs)/active" as any);
   }
 }
 
 /**
  * Handles payout notification:
- * Navigates rider to the completed / earnings history screen.
+ * Navigates rider to the completed / earnings history screen on tap, or shows banner in foreground.
  */
 export function handlePayout(
   _data: StandardNotificationData,
-  _context: NavigationContext
+  _context: NavigationContext,
+  isTapAction = false,
+  title?: string | null,
+  body?: string | null
 ): void {
   try {
     queryClient.invalidateQueries({ queryKey: ["earnings"] });
     queryClient.invalidateQueries({ queryKey: ["payouts"] });
   } catch { }
 
-  router.push("/(tabs)/done" as any);
+  if (isTapAction) {
+    router.push("/(tabs)/done" as any);
+  } else {
+    useNotificationStore.getState().showInAppBanner({
+      title: title || "💰 Payout Received!",
+      body: body || "Your earnings deposit has been processed. Tap to view.",
+      screen: "done",
+      type: "payout",
+    });
+  }
 }
 
 /**
  * Handles general system notification:
- * Navigates rider to the notifications inbox.
+ * Navigates rider to the notifications inbox on tap, or shows banner in foreground.
  */
 export function handleSystemNotification(
   _data: StandardNotificationData,
-  _context: NavigationContext
+  _context: NavigationContext,
+  isTapAction = false,
+  title?: string | null,
+  body?: string | null
 ): void {
-  router.push("/notifications" as any);
+  if (isTapAction) {
+    router.push("/notifications" as any);
+  } else {
+    useNotificationStore.getState().showInAppBanner({
+      title: title || "🔔 Hungrilla Notification",
+      body: body || "You have a new update. Tap to view.",
+      screen: "notifications",
+      type: "system",
+    });
+  }
 }
