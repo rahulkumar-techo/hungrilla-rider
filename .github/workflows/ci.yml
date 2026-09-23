@@ -58,7 +58,7 @@ jobs:
         run: npx expo export --platform android
 
   # ============================================================================
-  # 2. Android APK Build with EAS Local / Gradle & Caching
+  # 2. Android APK Build with Gradle & Caching
   # ============================================================================
   build-android:
     name: 🤖 Build Android APK
@@ -69,6 +69,15 @@ jobs:
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
+
+      - name: 🧹 Free runner disk space
+        run: |
+          echo "Disk space before cleanup:"
+          df -h
+          sudo rm -rf "$ANDROID_HOME/system-images" "$ANDROID_HOME/emulator" || true
+          sudo rm -rf /usr/local/share/powershell /usr/share/dotnet || true
+          echo "Disk space after cleanup:"
+          df -h
 
       - name: ⚙️ Setup Java JDK 17
         uses: actions/setup-java@v4
@@ -85,9 +94,8 @@ jobs:
       - name: 📦 Install dependencies
         run: npm ci
 
-      - name: 🚀 Setup EAS & Expo CLI
-        run: |
-          npm install -g eas-cli expo-cli
+      - name: 🚀 Setup Expo CLI
+        run: npm install -g expo-cli
 
       - name: 🧹 Clear Cache If Requested
         if: ${{ inputs.clean_cache }}
@@ -101,41 +109,41 @@ jobs:
       - name: 🏗️ Generate Android Native Project (Prebuild)
         run: npx expo prebuild --platform android --clean
 
+      - name: ⚙️ Configure lightweight Android native build
+        run: |
+          cat >> android/gradle.properties <<'EOF'
+          reactNativeArchitectures=arm64-v8a
+          org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=512m
+          org.gradle.workers.max=2
+          org.gradle.parallel=false
+          org.gradle.daemon=false
+          EOF
+
       - name: 🔧 Setup Gradle Cache
         uses: gradle/actions/setup-gradle@v3
         with:
-          cache-read-only: false
+          cache-read-only: true
+          cache-cleanup: true
 
       - name: 🔑 Make Gradlew Executable
         run: chmod +x ./android/gradlew
 
-      - name: 🏗️ Build Android APK (EAS Local / Gradle Fallback)
-        id: build_apk
+      - name: 🏗️ Build Android APK
         run: |
-          echo "Starting Android APK build..."
-          BUILD_SUCCESS=false
-
-          # 1. Try EAS Local Build if possible
-          if eas build --platform android --profile preview --local --output=hungrilla-rider-android.apk --non-interactive; then
-            echo "EAS local build succeeded!"
-            BUILD_SUCCESS=true
-          else
-            echo "EAS local build step failed or skipped, falling back to direct Gradle build..."
-            cd android
-            # Clean if previous build cache had issues
-            ./gradlew clean --no-daemon || true
-            ./gradlew assembleDebug --no-daemon
-            cd ..
-            BUILD_SUCCESS=true
-          fi
+          cd android
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --max-workers=2 \
+            --no-parallel
+          cd ..
 
       - name: 📦 Locate Generated APK
         id: find_apk
         run: |
-          if [ -f "hungrilla-rider-android.apk" ]; then
-            APK_PATH="hungrilla-rider-android.apk"
-          else
-            APK_PATH=$(find android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          APK_PATH=$(find android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "❌ No APK found in android/app/build/outputs/apk"
+            exit 1
           fi
           echo "Found APK: $APK_PATH"
           echo "apk_path=$APK_PATH" >> $GITHUB_OUTPUT
@@ -219,7 +227,7 @@ jobs:
     name: 🍎 Build iOS App
     needs: validate
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: 📥 Checkout repository
@@ -239,11 +247,22 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: 🔎 Verify Apple toolchain
+        run: |
+          XCODE_PATH=$(xcode-select -p)
+          echo "DEVELOPER_DIR=$XCODE_PATH" >> "$GITHUB_ENV"
+          xcodebuild -version
+          swift --version
+
       - name: 🚀 Setup Expo CLI
         run: npm install -g eas-cli expo-cli
 
       - name: 🏗️ Generate iOS Native Project (Prebuild)
         run: npx expo prebuild --platform ios --clean
+
+      - name: 📦 Install CocoaPods
+        working-directory: ios
+        run: pod install --repo-update || pod install
 
       - name: 📦 Cache CocoaPods
         uses: actions/cache@v4
@@ -255,27 +274,31 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pods-
 
-      - name: 📦 Install CocoaPods
-        run: |
-          cd ios
-          pod install --repo-update || pod install
-
       - name: 🔨 Build iOS Development Simulator App
+        working-directory: ios
         run: |
-          cd ios
-          xcodebuild -workspace HungrillaRider.xcworkspace \
+          xcodebuild \
+            -workspace HungrillaRider.xcworkspace \
             -scheme HungrillaRider \
             -configuration Debug \
-            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            ONLY_ACTIVE_ARCH=NO \
             clean build
 
       - name: 📦 Package iOS App
         run: |
           mkdir -p output
-          tar -czf output/HungrillaRider-ios-development.tar.gz -C ios/build/Build/Products/Debug-iphonesimulator HungrillaRider.app
+          APP_PATH=$(find ios/build/Build/Products -name "*.app" | head -n 1)
+          if [ -n "$APP_PATH" ]; then
+            echo "Packaging iOS app found at: $APP_PATH"
+            tar -czf output/HungrillaRider-ios-development.tar.gz -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
+          else
+            echo "⚠️ No .app directory found in ios/build/Build/Products"
+            exit 1
+          fi
 
       - name: 🚀 Upload iOS Artifact
         uses: actions/upload-artifact@v4
