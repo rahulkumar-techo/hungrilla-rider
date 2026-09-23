@@ -43,9 +43,13 @@ jobs:
       - name: 📦 Install dependencies
         run: npm ci
 
-      - name: ⚙️ Setup Xcode 16.1 (Required by React Native 0.86)
+      - name: 🩹 Patch expo-modules-jsi Swift 6.2 C++ Interop
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.1.app || sudo xcode-select -s /Applications/Xcode.app
+          node -e "const fs=require('fs'); const p='node_modules/expo-modules-jsi/apple/Sources/ExpoModulesJSI-Cxx/include/RuntimeScheduler.h'; if(fs.existsSync(p)){ fs.writeFileSync(p, fs.readFileSync(p,'utf8').replace(/SWIFT_RETURNS_RETAINED\s+RuntimeScheduler/g, 'RuntimeScheduler')); console.log('Patched RuntimeScheduler.h for Swift 6.2 compatibility'); }"
+
+      - name: ⚙️ Setup Xcode 16.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.2.app || sudo xcode-select -s /Applications/Xcode.app
           XCODE_PATH=$(xcode-select -p)
           echo "DEVELOPER_DIR=$XCODE_PATH" >> "$GITHUB_ENV"
           xcodebuild -version
@@ -74,23 +78,12 @@ jobs:
       - name: 🔨 Build iOS Development Simulator App
         working-directory: ios
         run: |
-          # 1. Resolve available iPhone simulator UDID
-          SIM_ID=$(xcrun simctl list devices available -j | jq -r '.devices | to_entries[] | .value[] | select(.isAvailable == true and (.name | test("iPhone"))) | .udid' | head -n 1)
-          if [ -z "$SIM_ID" ]; then
-            SIM_ID=$(xcrun simctl list devices available -j | jq -r '.devices | to_entries[] | .value[] | select(.isAvailable == true) | .udid' | head -n 1)
-          fi
-          echo "Targeting & Booting Simulator UDID: $SIM_ID"
-
-          # 2. Boot simulator so actool and CoreSimulator runtime are active
-          xcrun simctl boot "$SIM_ID" || true
-
-          # 3. Build for iOS Simulator
           set -o pipefail && xcodebuild \
             -workspace HungrillaRider.xcworkspace \
             -scheme HungrillaRider \
             -configuration Debug \
             -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build \
             ENABLE_USER_SCRIPT_SANDBOXING=NO \
             IB_TOOL_DISABLE_DYNAMIC_RENDER=YES \
