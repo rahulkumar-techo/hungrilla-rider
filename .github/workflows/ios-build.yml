@@ -43,9 +43,24 @@ jobs:
       - name: 📦 Install dependencies
         run: npm ci
 
-      - name: 🩹 Patch expo-modules-jsi Swift 6.2 C++ Interop
+      - name: 🩹 Apply CI compatibility patches
         run: |
+          # 1. Patch expo-modules-jsi for Swift 6.2 constructor interop
           node -e "const fs=require('fs'); const p='node_modules/expo-modules-jsi/apple/Sources/ExpoModulesJSI-Cxx/include/RuntimeScheduler.h'; if(fs.existsSync(p)){ fs.writeFileSync(p, fs.readFileSync(p,'utf8').replace(/SWIFT_RETURNS_RETAINED\s+RuntimeScheduler/g, 'RuntimeScheduler')); console.log('Patched RuntimeScheduler.h for Swift 6.2 compatibility'); }"
+
+          # 2. Patch dev-client asset bundles to prevent actool simulator runtime mismatch on CI
+          node -e "
+            const fs = require('fs');
+            ['expo-dev-launcher', 'expo-dev-menu'].forEach(pkg => {
+              const podspec = 'node_modules/' + pkg + '/' + pkg + '.podspec';
+              if (fs.existsSync(podspec)) {
+                let content = fs.readFileSync(podspec, 'utf8');
+                content = content.replace(/s\.resource_bundles\s*=\s*\{[\s\S]*?\n\s*\}/g, 's.resources = []');
+                fs.writeFileSync(podspec, content);
+                console.log('Patched resource_bundles in ' + podspec);
+              }
+            });
+          "
 
       - name: ⚙️ Setup Xcode 16.2
         run: |
