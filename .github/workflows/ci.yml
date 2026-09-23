@@ -74,8 +74,14 @@ jobs:
         run: |
           echo "Disk space before cleanup:"
           df -h
+          sudo rm -rf /usr/share/dotnet || true
+          sudo rm -rf /usr/local/share/powershell || true
+          sudo rm -rf /opt/ghc || true
+          sudo rm -rf /opt/hostedtoolcache/CodeQL || true
+          sudo rm -rf /usr/local/share/boost || true
           sudo rm -rf "$ANDROID_HOME/system-images" "$ANDROID_HOME/emulator" || true
-          sudo rm -rf /usr/local/share/powershell /usr/share/dotnet || true
+          sudo docker system prune --all --force --volumes || true
+          sudo apt-get clean || true
           echo "Disk space after cleanup:"
           df -h
 
@@ -118,12 +124,6 @@ jobs:
           org.gradle.parallel=false
           org.gradle.daemon=false
           EOF
-
-      - name: 🔧 Setup Gradle Cache
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          cache-read-only: true
-          cache-cleanup: true
 
       - name: 🔑 Make Gradlew Executable
         run: chmod +x ./android/gradlew
@@ -283,10 +283,11 @@ jobs:
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
+            -quiet \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             ONLY_ACTIVE_ARCH=NO \
-            clean build
+            build
 
       - name: 📦 Package iOS App
         run: |
