@@ -111,7 +111,9 @@ jobs:
           rm -rf android/app/build/
 
       - name: 🏗️ Generate Android Native Project (Prebuild)
-        run: npx expo prebuild --platform android --clean
+        run: |
+          npx expo prebuild --platform android --clean
+          ln -sf ../node_modules ./android/node_modules
 
       - name: ⚙️ Configure lightweight Android native build
         run: |
@@ -260,7 +262,9 @@ jobs:
           swift --version
 
       - name: 🏗️ Generate iOS Native Project (Prebuild)
-        run: npx expo prebuild --platform ios --clean
+        run: |
+          npx expo prebuild --platform ios --clean
+          ln -sf ../node_modules ./ios/node_modules
 
       - name: 📦 Install CocoaPods
         working-directory: ios
