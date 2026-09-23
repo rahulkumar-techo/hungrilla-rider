@@ -21,6 +21,7 @@ env:
   EXPO_PUBLIC_API_URL: https://hungrilla.com/api
   EXPO_SOCKET_URL: wss://hungrilla.com
   EAS_SKIP_AUTO_FINGERPRINT: "1"
+  NODE_PATH: "${{ github.workspace }}/node_modules"
   TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
   TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
 
@@ -99,9 +100,6 @@ jobs:
 
       - name: 📦 Install dependencies
         run: npm ci
-
-      - name: 🚀 Setup Expo CLI
-        run: npm install -g expo-cli
 
       - name: 🧹 Clear Cache If Requested
         if: ${{ inputs.clean_cache }}
@@ -260,9 +258,6 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE_PATH" >> "$GITHUB_ENV"
           xcodebuild -version
           swift --version
-
-      - name: 🚀 Setup Expo CLI
-        run: npm install -g eas-cli expo-cli
 
       - name: 🏗️ Generate iOS Native Project (Prebuild)
         run: npx expo prebuild --platform ios --clean
