@@ -2,9 +2,17 @@ name: iOS Build
 
 on:
   push:
-    branches: [main, master, ios-build]
+    branches:
+      - main
+      - master
+      - ios-build
+
   pull_request:
-    branches: [main, master, ios-build]
+    branches:
+      - main
+      - master
+      - ios-build
+
   workflow_dispatch:
     inputs:
       clean_cache:
@@ -21,7 +29,7 @@ env:
   EXPO_PUBLIC_API_URL: https://hungrilla.com/api
   EXPO_SOCKET_URL: wss://hungrilla.com
   EAS_SKIP_AUTO_FINGERPRINT: "1"
-  NODE_PATH: "${{ github.workspace }}/node_modules"
+  NODE_PATH: ${{ github.workspace }}/node_modules
 
   TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
   TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -32,16 +40,12 @@ jobs:
     runs-on: macos-15
 
     steps:
-      # ------------------------------------------------------------
       # Checkout
-      # ------------------------------------------------------------
 
       - name: 📥 Checkout repository
         uses: actions/checkout@v4
 
-      # ------------------------------------------------------------
       # Node.js
-      # ------------------------------------------------------------
 
       - name: ⚙️ Setup Node.js
         uses: actions/setup-node@v4
@@ -49,30 +53,27 @@ jobs:
           node-version: 22
           cache: npm
 
-      # ------------------------------------------------------------
-      # Install JavaScript dependencies
-      # ------------------------------------------------------------
-
       - name: 📦 Install dependencies
         run: npm ci
 
-      # ------------------------------------------------------------
-      # Xcode / Swift toolchain
-      # ------------------------------------------------------------
+      # Apple toolchain
 
       - name: 🍎 Setup Xcode
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "========================================"
-          echo "Available Xcode installations"
-          echo "========================================"
-
+          echo "Available Xcode installations:"
           ls -d /Applications/Xcode*.app 2>/dev/null || true
 
-          # Prefer the newest installed Xcode.
-          XCODE_PATH="$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -n 1)"
+          XCODE_PATH="$(
+            find /Applications \
+              -maxdepth 1 \
+              -name 'Xcode*.app' \
+              -print |
+            sort -V |
+            tail -n 1
+          )"
 
           if [ -z "$XCODE_PATH" ]; then
             echo "❌ No Xcode installation found."
@@ -91,53 +92,46 @@ jobs:
           export DEVELOPER_DIR
 
           echo ""
-          echo "========================================"
-          echo "Xcode version"
-          echo "========================================"
-
+          echo "Xcode version:"
           xcodebuild -version
 
           echo ""
-          echo "========================================"
-          echo "Swift version"
-          echo "========================================"
-
+          echo "Swift version:"
           swift --version
 
           echo ""
-          echo "========================================"
-          echo "Developer directory"
-          echo "========================================"
-
+          echo "Developer directory:"
           xcode-select -p
-
-      # ------------------------------------------------------------
-      # Validate Apple toolchain
-      # ------------------------------------------------------------
 
       - name: 🔍 Validate Apple toolchain
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "Xcode:"
+          echo "========================================"
+          echo "XCODE"
+          echo "========================================"
           xcodebuild -version
 
           echo ""
-          echo "Swift:"
+          echo "========================================"
+          echo "SWIFT"
+          echo "========================================"
           swift --version
 
           echo ""
-          echo "SDK:"
+          echo "========================================"
+          echo "IPHONE SIMULATOR SDK"
+          echo "========================================"
           xcrun --sdk iphonesimulator --show-sdk-version
 
           echo ""
-          echo "SDK Path:"
+          echo "========================================"
+          echo "IPHONE SIMULATOR SDK PATH"
+          echo "========================================"
           xcrun --sdk iphonesimulator --show-sdk-path
 
-      # ------------------------------------------------------------
-      # Optional cache cleanup
-      # ------------------------------------------------------------
+      # Cache cleanup
 
       - name: 🧹 Clear iOS caches
         if: ${{ inputs.clean_cache }}
@@ -145,7 +139,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Clearing iOS build caches..."
+          echo "Clearing iOS caches..."
 
           rm -rf ios/Pods
           rm -rf ios/Podfile.lock
@@ -156,9 +150,7 @@ jobs:
 
           echo "✅ iOS caches cleared."
 
-      # ------------------------------------------------------------
-      # Generate native iOS project
-      # ------------------------------------------------------------
+      # Expo native project
 
       - name: 🏗️ Generate iOS native project
         shell: bash
@@ -173,14 +165,61 @@ jobs:
           # Make Node available to Xcode build scripts.
           ln -sf ../node_modules ios/node_modules
 
-          echo "export NODE_BINARY=$(which node)" > ios/.xcode.env.local
+          NODE_BINARY_PATH="$(command -v node)"
+
+          echo "export NODE_BINARY=$NODE_BINARY_PATH" > ios/.xcode.env.local
 
           echo "Generated ios/.xcode.env.local:"
           cat ios/.xcode.env.local
 
-      # ------------------------------------------------------------
+      # ExpoModulesJSI compatibility
+
+      - name: 🩹 Patch ExpoModulesJSI RuntimeScheduler
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          HEADER="node_modules/expo-modules-jsi/apple/Sources/ExpoModulesJSI-Cxx/include/RuntimeScheduler.h"
+
+          if [ ! -f "$HEADER" ]; then
+            echo "❌ RuntimeScheduler.h not found:"
+            echo "$HEADER"
+            exit 1
+          fi
+
+          echo "Checking ExpoModulesJSI RuntimeScheduler..."
+
+          echo ""
+          echo "Before patch:"
+          grep -n "SWIFT_RETURNS_" "$HEADER" || true
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path(
+              "node_modules/expo-modules-jsi/apple/"
+              "Sources/ExpoModulesJSI-Cxx/include/RuntimeScheduler.h"
+          )
+
+          content = path.read_text()
+
+          old = "SWIFT_RETURNS_RETAINED RuntimeScheduler"
+          new = "RuntimeScheduler"
+
+          if old not in content:
+              print("ℹ️ RuntimeScheduler is already compatible.")
+          else:
+              content = content.replace(old, new)
+              path.write_text(content)
+              print("✅ RuntimeScheduler compatibility patch applied.")
+
+          PY
+
+          echo ""
+          echo "After patch:"
+          grep -n "RuntimeScheduler" "$HEADER" | head -n 20
+
       # CocoaPods
-      # ------------------------------------------------------------
 
       - name: 📦 Install CocoaPods
         working-directory: ios
@@ -190,9 +229,7 @@ jobs:
 
           pod install --repo-update
 
-      # ------------------------------------------------------------
-      # Build iOS Simulator application
-      # ------------------------------------------------------------
+      # Build
 
       - name: 🔨 Build iOS Simulator App
         working-directory: ios
@@ -201,7 +238,7 @@ jobs:
           set -o pipefail
 
           echo "========================================"
-          echo "Starting iOS build"
+          echo "Starting iOS Simulator build"
           echo "========================================"
 
           xcodebuild \
@@ -221,111 +258,121 @@ jobs:
             ONLY_ACTIVE_ARCH=YES \
             build 2>&1 | tee ../xcodebuild.log
 
-      # ------------------------------------------------------------
-      # Build diagnostics
-      # ------------------------------------------------------------
+      # Diagnostics
 
       - name: 🔍 Inspect build failure
         if: failure()
         shell: bash
         run: |
-          echo "### ❌ iOS Build Failed - Error Diagnostics" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
 
-          if [ -f xcodebuild.log ]; then
+          SUMMARY="$GITHUB_STEP_SUMMARY"
+          LOG="xcodebuild.log"
 
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "#### Critical Errors" >> "$GITHUB_STEP_SUMMARY"
-            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          echo "## ❌ iOS Build Failed" >> "$SUMMARY"
 
-            grep -B 3 -A 10 -E \
-              "(error:|xcodebuild: error:|fatal error:|FAILED:|PhaseScriptExecution|ld: symbol\(s\) not found|Could not resolve package dependencies|The following build commands failed:)" \
-              xcodebuild.log \
-              | head -n 200 \
-              >> "$GITHUB_STEP_SUMMARY" || true
-
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "#### Last 150 Lines" >> "$GITHUB_STEP_SUMMARY"
-            echo '```text' >> "$GITHUB_STEP_SUMMARY"
-
-            tail -n 150 xcodebuild.log \
-              >> "$GITHUB_STEP_SUMMARY"
-
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-
-            echo ""
-            echo "========================================"
-            echo "XCODEBUILD ERROR EXCERPT"
-            echo "========================================"
-
-            grep -B 3 -A 10 -E \
-              "(error:|xcodebuild: error:|fatal error:|FAILED:|PhaseScriptExecution|ld: symbol\(s\) not found|Could not resolve package dependencies|The following build commands failed:)" \
-              xcodebuild.log \
-              || true
-
-            echo ""
-            echo "========================================"
-            echo "LAST 150 BUILD LOG LINES"
-            echo "========================================"
-
-            tail -n 150 xcodebuild.log
-
-          else
-            echo "❌ xcodebuild.log was not found."
+          if [ ! -f "$LOG" ]; then
+            echo "xcodebuild.log was not found." >> "$SUMMARY"
+            exit 0
           fi
 
-      # ------------------------------------------------------------
-      # Package .app
-      # ------------------------------------------------------------
+          echo "" >> "$SUMMARY"
+          echo "### Critical Errors" >> "$SUMMARY"
+          echo '```text' >> "$SUMMARY"
+
+          grep -B 3 -A 10 -E \
+            "(error:|xcodebuild: error:|fatal error:|FAILED:|PhaseScriptExecution|ld: symbol\(s\) not found|Could not resolve package dependencies|The following build commands failed:)" \
+            "$LOG" |
+            head -n 250 \
+            >> "$SUMMARY" || true
+
+          echo '```' >> "$SUMMARY"
+
+          echo "" >> "$SUMMARY"
+          echo "### Last 150 Lines" >> "$SUMMARY"
+          echo '```text' >> "$SUMMARY"
+
+          tail -n 150 "$LOG" >> "$SUMMARY"
+
+          echo '```' >> "$SUMMARY"
+
+          echo ""
+          echo "========================================"
+          echo "CRITICAL BUILD ERRORS"
+          echo "========================================"
+
+          grep -B 3 -A 10 -E \
+            "(error:|xcodebuild: error:|fatal error:|FAILED:|PhaseScriptExecution|ld: symbol\(s\) not found|Could not resolve package dependencies|The following build commands failed:)" \
+            "$LOG" ||
+            true
+
+          echo ""
+          echo "========================================"
+          echo "LAST 150 BUILD LOG LINES"
+          echo "========================================"
+
+          tail -n 150 "$LOG"
+
+      # Package
 
       - name: 📦 Package iOS App
         shell: bash
         run: |
           set -euo pipefail
 
-          mkdir -p output
+          OUTPUT_DIR="output"
+          PRODUCTS_DIR="ios/build/Build/Products"
 
-          APP_PATH="$(find ios/build/Build/Products -type d -name "*.app" | head -n 1)"
+          mkdir -p "$OUTPUT_DIR"
+
+          APP_PATH="$(
+            find "$PRODUCTS_DIR" \
+              -type d \
+              -name "*.app" |
+            head -n 1
+          )"
 
           if [ -z "$APP_PATH" ]; then
             echo "❌ No .app directory found."
+            echo "Searched:"
+            echo "$PRODUCTS_DIR"
             exit 1
           fi
 
           echo "Found application:"
           echo "$APP_PATH"
 
+          ARCHIVE="$OUTPUT_DIR/HungrillaRider-ios-development.tar.gz"
+
           tar -czf \
-            output/HungrillaRider-ios-development.tar.gz \
+            "$ARCHIVE" \
             -C "$(dirname "$APP_PATH")" \
             "$(basename "$APP_PATH")"
 
-          echo "✅ iOS application packaged."
+          echo "✅ Application packaged:"
+          echo "$ARCHIVE"
 
-      # ------------------------------------------------------------
-      # Upload artifact
-      # ------------------------------------------------------------
+      # Artifact
 
       - name: 🚀 Upload iOS Artifact
         uses: actions/upload-artifact@v4
         with:
           name: hungrilla-rider-ios-development
           path: output/HungrillaRider-ios-development.tar.gz
+          if-no-files-found: error
           retention-days: 30
 
-      # ------------------------------------------------------------
-      # Telegram - Success
-      # ------------------------------------------------------------
+      # Telegram success
 
-      - name: 📢 Telegram Notification (iOS Success)
+      - name: 📢 Telegram Notification - Success
         if: success()
         shell: bash
         run: |
           set -euo pipefail
 
-          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-            echo "ℹ️ Telegram secrets are not configured. Skipping notification."
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] ||
+             [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            echo "ℹ️ Telegram secrets are not configured."
             exit 0
           fi
 
@@ -334,44 +381,49 @@ jobs:
 
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
-          MSG="🍎 <b>Hungrilla Rider - iOS Build Ready!</b>%0A%0A"
-          MSG+="📱 <b>Platform:</b> iOS Simulator%0A"
-          MSG+="🌿 <b>Branch:</b> <code>${{ github.ref_name }}</code>%0A"
-          MSG+="👤 <b>Author:</b> ${COMMIT_AUTHOR}%0A"
-          MSG+="📝 <b>Commit:</b> <i>${COMMIT_MSG}</i>%0A%0A"
-          MSG+="📥 <a href='${RUN_URL}'>View / Download Build</a>"
+          MESSAGE="🍎 <b>Hungrilla Rider - iOS Build Ready!</b>%0A%0A"
+          MESSAGE+="📱 <b>Platform:</b> iOS Simulator%0A"
+          MESSAGE+="🌿 <b>Branch:</b> <code>${{ github.ref_name }}</code>%0A"
+          MESSAGE+="👤 <b>Author:</b> ${COMMIT_AUTHOR}%0A"
+          MESSAGE+="📝 <b>Commit:</b> <i>${COMMIT_MSG}</i>%0A%0A"
+          MESSAGE+="📥 <a href='${RUN_URL}'>View / Download Build</a>"
 
-          curl --fail --silent --show-error \
-            -X POST \
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --request POST \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_CHAT_ID}" \
-            -d "parse_mode=HTML" \
-            --data-urlencode "text=${MSG}"
+            --data "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data "parse_mode=HTML" \
+            --data-urlencode "text=${MESSAGE}"
 
-      # ------------------------------------------------------------
-      # Telegram - Failure
-      # ------------------------------------------------------------
+      # Telegram failure
 
-      - name: 🚨 Telegram Notification (iOS Failure)
+      - name: 🚨 Telegram Notification - Failure
         if: failure()
         shell: bash
         run: |
           set -euo pipefail
 
-          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-            echo "ℹ️ Telegram secrets are not configured. Skipping notification."
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] ||
+             [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            echo "ℹ️ Telegram secrets are not configured."
             exit 0
           fi
 
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
-          FAIL_MSG="❌ <b>Hungrilla Rider - iOS Build FAILED!</b>%0A%0A"
-          FAIL_MSG+="🌿 <b>Branch:</b> <code>${{ github.ref_name }}</code>%0A"
-          FAIL_MSG+="🔗 <a href='${RUN_URL}'>View Failed Build Logs</a>"
+          MESSAGE="❌ <b>Hungrilla Rider - iOS Build FAILED!</b>%0A%0A"
+          MESSAGE+="🌿 <b>Branch:</b> <code>${{ github.ref_name }}</code>%0A"
+          MESSAGE+="🔗 <a href='${RUN_URL}'>View Failed Build Logs</a>"
 
-          curl --fail --silent --show-error \
-            -X POST \
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --request POST \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_CHAT_ID}" \
-            -d "parse_mode=HTML" \
-            --data-urlencode "text=${FAIL_MSG}"
+            --data "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data "parse_mode=HTML" \
+            --data-urlencode "text=${MESSAGE}"
