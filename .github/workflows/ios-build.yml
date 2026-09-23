@@ -1,0 +1,168 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [main, master, ios-build]
+  pull_request:
+    branches: [main, master, ios-build]
+  workflow_dispatch:
+    inputs:
+      clean_cache:
+        description: "Force clear build cache"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_PUBLIC_API_URL: https://hungrilla.com/api
+  EXPO_SOCKET_URL: wss://hungrilla.com
+  EAS_SKIP_AUTO_FINGERPRINT: "1"
+  NODE_PATH: "${{ github.workspace }}/node_modules"
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+jobs:
+  build-ios:
+    name: 🍎 Build iOS App
+    runs-on: macos-15
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: ⚙️ Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 📦 Install dependencies
+        run: npm ci
+
+      - name: 🩹 Patch expo-modules-jsi Swift 6.2 C++ Interop
+        run: |
+          node -e "const fs=require('fs'); const p='node_modules/expo-modules-jsi/apple/Sources/ExpoModulesJSI-Cxx/include/RuntimeScheduler.h'; if(fs.existsSync(p)){ fs.writeFileSync(p, fs.readFileSync(p,'utf8').replace(/SWIFT_RETURNS_RETAINED\s+RuntimeScheduler/g, 'RuntimeScheduler')); console.log('Patched RuntimeScheduler.h for Swift 6.2 compatibility'); }"
+
+      - name: ⚙️ Setup Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.2.app || sudo xcode-select -s /Applications/Xcode_16.1.app || sudo xcode-select -s /Applications/Xcode.app
+          XCODE_PATH=$(xcode-select -p)
+          echo "DEVELOPER_DIR=$XCODE_PATH" >> "$GITHUB_ENV"
+          xcodebuild -version
+          swift --version
+
+      - name: 🧹 Clear Cache If Requested
+        if: ${{ inputs.clean_cache }}
+        run: |
+          echo "Force clearing CocoaPods cache and DerivedData..."
+          rm -rf ios/Pods
+          rm -rf ios/Podfile.lock
+          rm -rf ~/Library/Caches/CocoaPods
+          rm -rf ~/Library/Developer/Xcode/DerivedData
+
+      - name: 🏗️ Generate iOS Native Project (Prebuild)
+        run: |
+          npx expo prebuild --platform ios --clean --no-install
+          ln -sf ../node_modules ./ios/node_modules
+          echo "export NODE_BINARY=$(which node)" > ./ios/.xcode.env.local
+          cat ./ios/.xcode.env.local
+
+      - name: 📦 Install CocoaPods
+        working-directory: ios
+        run: pod install --repo-update || pod install
+
+      - name: 🔨 Build iOS Development Simulator App
+        working-directory: ios
+        run: |
+          set -o pipefail && xcodebuild \
+            -workspace HungrillaRider.xcworkspace \
+            -scheme HungrillaRider \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY="" \
+            PROVISIONING_PROFILE="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee ../xcodebuild.log
+
+      - name: 🔍 Inspect build failure details
+        if: failure()
+        run: |
+          if [ -f xcodebuild.log ]; then
+            echo "=== XCODEBUILD ERROR LOG EXCERPT ==="
+            grep -B 3 -A 10 -E "(error:|FAILED:|fatal error:|PhaseScriptExecution|ld: symbol\(s\) not found)" xcodebuild.log || tail -n 150 xcodebuild.log
+          fi
+
+      - name: 📦 Package iOS App
+        run: |
+          mkdir -p output
+          APP_PATH=$(find ios/build/Build/Products -name "*.app" | head -n 1)
+          if [ -n "$APP_PATH" ]; then
+            echo "Packaging iOS app found at: $APP_PATH"
+            tar -czf output/HungrillaRider-ios-development.tar.gz -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
+          else
+            echo "❌ No .app directory found in ios/build/Build/Products"
+            exit 1
+          fi
+
+      - name: 🚀 Upload iOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hungrilla-rider-ios-development.tar.gz
+          path: output/HungrillaRider-ios-development.tar.gz
+          retention-days: 30
+
+      # ------------------------------------------------------------------------
+      # Telegram Notification on iOS Success
+      # ------------------------------------------------------------------------
+      - name: 📢 Telegram Notification (iOS Success)
+        if: success()
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "ℹ️ TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret not set. Skipping Telegram notification."
+            exit 0
+          fi
+
+          COMMIT_MSG=$(git log -1 --pretty=%B | head -n 1)
+          COMMIT_AUTHOR=$(git log -1 --pretty=%an)
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          MSG="🍎 <b>Hungrilla Rider - iOS Build Ready!</b>%0A%0A"
+          MSG+="📱 <b>Platform:</b> iOS (Simulator / Development Archive)%0A"
+          MSG+="🌿 <b>Branch:</b> <code>${{ github.ref_name }}</code>%0A"
+          MSG+="👤 <b>Author:</b> ${COMMIT_AUTHOR}%0A"
+          MSG+="📝 <b>Commit:</b> <i>${COMMIT_MSG}</i>%0A%0A"
+          MSG+="📥 <a href='${RUN_URL}'>Download iOS Build from GitHub Actions</a>"
+
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "parse_mode=HTML" \
+            -d "text=${MSG}"
+
+      # ------------------------------------------------------------------------
+      # Telegram Notification on iOS Failure
+      # ------------------------------------------------------------------------
+      - name: 🚨 Telegram Notification (iOS Failure)
+        if: failure()
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            exit 0
+          fi
+
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          FAIL_MSG="❌ <b>Hungrilla Rider - iOS Build FAILED!</b>%0A%0A"
+          FAIL_MSG+="🌿 <b>Branch:</b> <code>${{ github.ref_name }}</code>%0A"
+          FAIL_MSG+="🔗 <a href='${RUN_URL}'>View Failed Build Logs</a>"
+
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "parse_mode=HTML" \
+            -d "text=${FAIL_MSG}"
