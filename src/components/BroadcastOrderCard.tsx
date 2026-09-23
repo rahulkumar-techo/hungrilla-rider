@@ -217,57 +217,6 @@ export default memo(function BroadcastOrderCard({
   ).toLowerCase().trim();
   const isCOD = method === "cod" || method === "cash";
 
-  useEffect(() => {
-    console.log(
-      "📦 [BroadcastOrderCard MAPPED VALUES]:\n",
-      JSON.stringify(
-        {
-          orderId,
-          riderFee,
-          pickupDistanceKm,
-          dropDistanceKm,
-          totalDistanceKm,
-          estTotalDeliveryMins,
-          estPerKm,
-          restaurantName,
-          restaurantAddress,
-          deliveryAddress,
-          pinCode,
-          paymentMethod: method,
-          isCOD,
-          itemsSubtotal,
-          deliveryCharge,
-          totalAmount,
-          readyInfo,
-          expiresAt: new Date(expiresAt).toISOString(),
-          rawOfferData: data,
-        },
-        null,
-        2
-      )
-    );
-  }, [
-    orderId,
-    riderFee,
-    pickupDistanceKm,
-    dropDistanceKm,
-    totalDistanceKm,
-    estTotalDeliveryMins,
-    estPerKm,
-    restaurantName,
-    restaurantAddress,
-    deliveryAddress,
-    pinCode,
-    method,
-    isCOD,
-    itemsSubtotal,
-    deliveryCharge,
-    totalAmount,
-    readyInfo,
-    expiresAt,
-    data,
-  ]);
-
   const handleAcceptPress = useCallback(() => {
     if (expiresAt > 0 && Date.now() >= expiresAt) {
       if (onExpire) {

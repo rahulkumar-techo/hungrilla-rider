@@ -170,25 +170,6 @@ export default function RiderAvailableScreen() {
     return Array.from(combinedMap.values());
   }, [isOnline, storeOffers, restBroadcasts, now]);
 
-  // Log actual broadcast response data in formatted JSON
-  useEffect(() => {
-    if (restBroadcasts) {
-      console.log(
-        "[RiderAvailableScreen REST BROADCASTS]:\n",
-        JSON.stringify(restBroadcasts, null, 2)
-      );
-    }
-  }, [restBroadcasts]);
-
-  useEffect(() => {
-    if (allOffers.length > 0) {
-      console.log(
-        "[RiderAvailableScreen COMBINED ALL OFFERS]:\n",
-        JSON.stringify(allOffers, null, 2)
-      );
-    }
-  }, [allOffers]);
-
   const prevOffersCountRef = useRef(0);
 
   // Loop alert sound while broadcast offers are active

@@ -145,9 +145,21 @@ export function useRiderSocket(options: UseRiderSocketOptions = {}) {
   // ---------------------------------------------------------------------------
   // 5. Handle `notification:new` (In-App Notifications)
   // ---------------------------------------------------------------------------
+
   const handleNotification = useCallback(
     (payload: NotificationNewPayload) => {
-      soundService.playNotification();
+      // 1. Extract a unique identifier from the notification payload
+      const notificationId = (payload as any)?.id || (payload as any)?.notificationId || Date.now().toString();
+      
+      // 2. Generate a deduplication key
+      const dedupeKey = deduplicationService.generateKey("notification", notificationId, "sound_alert");
+
+      // 3. Only play the sound if this exact notification hasn't triggered an alert recently
+      if (!deduplicationService.isDuplicate(dedupeKey)) {
+        soundService.playNotification();
+      }
+
+      // Always invalidate queries to ensure the UI badge updates
       queryClient.invalidateQueries({ queryKey: ["riderNotifications"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
