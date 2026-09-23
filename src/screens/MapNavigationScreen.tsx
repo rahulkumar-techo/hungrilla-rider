@@ -90,6 +90,18 @@ export default function MapNavigationScreen() {
   const [speedKmh, setSpeedKmh] = useState<number>(0);
   const [isFollowingRider, setIsFollowingRider] = useState<boolean>(true);
 
+  // Keep stable refs to avoid recreating the location watcher on state/prop changes
+  const isFollowingRiderRef = useRef(isFollowingRider);
+  isFollowingRiderRef.current = isFollowingRider;
+
+  const orderIdRef = useRef(orderId);
+  orderIdRef.current = orderId;
+
+  const emitLocationRef = useRef(emitLocation);
+  emitLocationRef.current = emitLocation;
+
+  const lastApiLocationSentTimeRef = useRef<number>(0);
+
   // Determine active target (Pickup from Restaurant vs Dropoff at Customer)
   const isPickupPhase = useMemo(() => {
     if (params.targetType) return params.targetType === "pickup";
@@ -159,11 +171,14 @@ export default function MapNavigationScreen() {
       }),
   });
 
+  const updateLocationMutationRef = useRef(updateLocationMutation);
+  updateLocationMutationRef.current = updateLocationMutation;
+
   const updateStatusMutation = useMutation({
     mutationFn: (payload: { orderId: string; status: DeliveryOrderStatus }) =>
       driverApi.updateOrderStatus(payload.orderId, payload.status),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["activeOrderDetails", orderId] });
+      queryClient.invalidateQueries({ queryKey: ["activeOrderDetails", orderIdRef.current] });
       queryClient.invalidateQueries({ queryKey: ["riderActiveOrders"] });
     },
   });
@@ -172,16 +187,19 @@ export default function MapNavigationScreen() {
   useEffect(() => {
     if (!isTransitionReady) return;
 
+    let isMounted = true;
     let locationSubscription: Location.LocationSubscription | null = null;
 
     const startLocationWatch = async () => {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== "granted") return;
+        if (status !== "granted" || !isMounted) return;
 
         const currentPos = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.High,
         });
+
+        if (!isMounted) return;
 
         const initialCoords: LatLng = {
           latitude: currentPos.coords.latitude,
@@ -195,9 +213,11 @@ export default function MapNavigationScreen() {
           {
             accuracy: Location.Accuracy.BestForNavigation,
             distanceInterval: 4,
-            timeInterval: 2000,
+            timeInterval: 2500,
           },
           (loc) => {
+            if (!isMounted) return;
+
             const newCoords: LatLng = {
               latitude: loc.coords.latitude,
               longitude: loc.coords.longitude,
@@ -220,17 +240,25 @@ export default function MapNavigationScreen() {
             prevCoords = newCoords;
             setRiderLocation(newCoords);
 
-            if (orderId) {
-              emitLocation(orderId, newCoords.latitude, newCoords.longitude);
-              updateLocationMutation.mutate({
-                orderId,
-                lat: newCoords.latitude,
-                lng: newCoords.longitude,
-                updatedAt: new Date().toISOString(),
-              });
+            const currentOrderId = orderIdRef.current;
+            if (currentOrderId) {
+              // Real-time socket broadcast
+              emitLocationRef.current?.(currentOrderId, newCoords.latitude, newCoords.longitude);
+
+              // Throttle REST API sync to once every 4 seconds
+              const now = Date.now();
+              if (now - lastApiLocationSentTimeRef.current >= 4000) {
+                lastApiLocationSentTimeRef.current = now;
+                updateLocationMutationRef.current.mutate({
+                  orderId: currentOrderId,
+                  lat: newCoords.latitude,
+                  lng: newCoords.longitude,
+                  updatedAt: new Date().toISOString(),
+                });
+              }
             }
 
-            if (isFollowingRider && mapRef.current) {
+            if (isFollowingRiderRef.current && mapRef.current) {
               mapRef.current.animateToRegion(
                 {
                   latitude: newCoords.latitude,
@@ -251,11 +279,12 @@ export default function MapNavigationScreen() {
     startLocationWatch();
 
     return () => {
+      isMounted = false;
       if (locationSubscription) {
         locationSubscription.remove();
       }
     };
-  }, [isTransitionReady, orderId, isFollowingRider, emitLocation, updateLocationMutation]);
+  }, [isTransitionReady]);
 
   const handleRecenter = useCallback(() => {
     setIsFollowingRider(true);
@@ -293,53 +322,90 @@ export default function MapNavigationScreen() {
   }, [riderLocation, destinationCoords, insets]);
 
   const handleOpenExternal = useCallback(() => {
-    soundService.playClick();
-    openExternalNavigation(
-      destinationCoords.latitude,
-      destinationCoords.longitude,
-      destinationName
-    );
+    try {
+      soundService.playClick();
+      openExternalNavigation(
+        destinationCoords.latitude,
+        destinationCoords.longitude,
+        destinationName
+      );
+    } catch (err) {
+      console.warn("[MapNavigationScreen] Failed to open external navigation:", err);
+      Alert.alert("Navigation Error", "Could not open external navigation maps.");
+    }
   }, [destinationCoords, destinationName]);
 
-  const handleCall = useCallback(() => {
-    soundService.playClick();
-    if (customerPhone) {
-      Linking.openURL(`tel:${customerPhone}`).catch(() => {
-        Alert.alert("Unable to make call", "Please check your phone dialer app.");
-      });
-    } else {
-      Alert.alert("Phone number not available", "No contact phone was provided for this order.");
+  const handleCall = useCallback(async () => {
+    try {
+      soundService.playClick();
+      if (customerPhone) {
+        const url = `tel:${customerPhone}`;
+        const canOpen = await Linking.canOpenURL(url).catch(() => false);
+        if (canOpen) {
+          await Linking.openURL(url);
+        } else {
+          Alert.alert("Unable to make call", "Please check your phone dialer app.");
+        }
+      } else {
+        Alert.alert("Phone number not available", "No contact phone was provided for this order.");
+      }
+    } catch (err) {
+      console.warn("[MapNavigationScreen] Call error:", err);
+      Alert.alert("Unable to make call", "Please check your phone dialer app.");
     }
   }, [customerPhone]);
 
   const handleEmergencySOS = useCallback(() => {
-    soundService.playAlert();
-    Vibration.vibrate([0, 500, 200, 500]);
-    Alert.alert(
-      "🚨 Emergency SOS Triggered",
-      "Live GPS coordinates broadcasted to safety dispatch.",
-      [
-        { text: "Call 112 (Emergency)", onPress: () => Linking.openURL("tel:112") },
-        { text: "Dismiss", style: "cancel" },
-      ]
-    );
+    try {
+      soundService.playAlert();
+      Vibration.vibrate([0, 500, 200, 500]);
+      Alert.alert(
+        "🚨 Emergency SOS Triggered",
+        "Live GPS coordinates broadcasted to safety dispatch.",
+        [
+          {
+            text: "Call 112 (Emergency)",
+            onPress: () => {
+              Linking.openURL("tel:112").catch(() => {
+                Alert.alert("Call Failed", "Unable to open dialer.");
+              });
+            },
+          },
+          { text: "Dismiss", style: "cancel" },
+        ]
+      );
+    } catch (err) {
+      console.warn("[MapNavigationScreen] SOS error:", err);
+    }
   }, []);
 
   const handlePickupComplete = useCallback(async () => {
-    if (!order) return;
-    soundService.playSuccess();
-    Vibration.vibrate(200);
-    await updateStatusMutation.mutateAsync({ orderId: order.id, status: "out_for_delivery" });
-  }, [order, updateStatusMutation]);
+    if (!order?.id) return;
+    try {
+      soundService.playSuccess();
+      Vibration.vibrate(200);
+      await updateStatusMutation.mutateAsync({ orderId: order.id, status: "out_for_delivery" });
+    } catch (err: any) {
+      console.warn("[MapNavigationScreen] Failed to update pickup status:", err);
+      Alert.alert(
+        "Status Update Failed",
+        err?.response?.data?.message || err?.message || "Could not update order status. Please try again."
+      );
+    }
+  }, [order?.id, updateStatusMutation]);
 
   const handleBackToOrderDetails = useCallback(() => {
-    soundService.playClick();
-    if (orderId) {
-      router.replace({
-        pathname: "/activeOrderDetails" as any,
-        params: { orderId },
-      });
-    } else {
+    try {
+      soundService.playClick();
+      if (orderId) {
+        router.replace({
+          pathname: "/activeOrderDetails" as any,
+          params: { orderId },
+        });
+      } else {
+        router.back();
+      }
+    } catch (err) {
       router.back();
     }
   }, [orderId]);
