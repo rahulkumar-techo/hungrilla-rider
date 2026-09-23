@@ -1,34 +1,36 @@
-import { Stack, router, usePathname, useSegments } from "expo-router";
+import { Stack, usePathname, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, Vibration, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { View, Modal, Vibration, AppState, StyleSheet } from "react-native";
-import { StatusBar } from "expo-status-bar";
 
+import HungrillaSplash from "@/components/HungrillaSplash";
 import { QueryProvider } from "@/providers/QueryProvider";
 import { useUserStore } from "@/store/user.store";
-import { KeyboardProvider } from "react-native-keyboard-controller";
-import HungrillaSplash from "@/components/HungrillaSplash";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 
-import { theme } from "@/themes";
-import soundService from "@/services/sound.service";
-import { pushNotificationService, flushPendingNotification } from "@/services/push-notification";
 import InAppNotificationBannerView from "@/components/InAppNotificationBanner";
-import BroadcastOrderCard from "@/components/BroadcastOrderCard";
+import {
+  BroadcastFloatingBanner,
+  GlobalPermissionPrompt,
+} from "@/components/common";
 import { useSocketEvent } from "@/hooks/useSocket";
-import { driverApi } from "@/api/driver.api";
 import { screenTransition } from "@/lib/screenTransitions";
-import { enableScreens } from 'react-native-screens';
-import { useBroadcastStore } from "@/store/broadcast.store";
+import { flushPendingNotification, pushNotificationService } from "@/services/push-notification";
 import { useNotificationStore } from "@/services/push-notification/store";
+import soundService from "@/services/sound.service";
+import { useBroadcastStore } from "@/store/broadcast.store";
+import { theme } from "@/themes";
+import { enableScreens } from 'react-native-screens';
 
 // Keep native splash screen visible while bootstrapping
 void SplashScreen.preventAutoHideAsync();
-  //native performace Animations , screen transitions 
-  enableScreens(true); // Call this before the app renders
+//native performace Animations , screen transitions 
+enableScreens(true); // Call this before the app renders
 
 type BroadcastOrder = {
   id: string;
@@ -49,8 +51,6 @@ type BroadcastPayload = {
   expiresAt: number;
   radiusKm: number;
 };
-
-const VIBRATION_PATTERN = [500, 500];
 
 export default function RootLayout() {
   const pathname = usePathname();
@@ -124,10 +124,10 @@ export default function RootLayout() {
     soundService.stop("notification");
   }, []);
 
-  const startRinging = useCallback(() => {
+  const playInitialBroadcastAlert = useCallback(() => {
     isRingingRef.current = true;
-    Vibration.vibrate(VIBRATION_PATTERN, true);
-    soundService.playLoop("alert");
+    Vibration.vibrate(400);
+    soundService.playAlert();
   }, []);
 
   // Listen to incoming broadcast offers (only when authenticated and online)
@@ -140,9 +140,7 @@ export default function RootLayout() {
       useBroadcastStore.getState().addBroadcastOffer(payload);
 
       if (currentAppState === "active") {
-        if (!isAvailableScreen) {
-          startRinging();
-        }
+        playInitialBroadcastAlert();
       } else {
         // App is MINIMIZED / BACKGROUND: Show OS notification banner immediately
         pushNotificationService.scheduleLocalNotification(
@@ -159,19 +157,6 @@ export default function RootLayout() {
       }
     }
   });
-
-  // Only display global broadcast modal when online and NOT on the Available screen
-  const activeBroadcast = isOnline ? broadcast : null;
-  const showGlobalBroadcastModal = !!activeBroadcast && !isAvailableScreen;
-
-  // Auto-ring when broadcast modal becomes active
-  useEffect(() => {
-    if (broadcast && isOnline && !isAvailableScreen && AppState.currentState === "active") {
-      startRinging();
-    } else if (!broadcast || !isOnline || isAvailableScreen) {
-      stopRinging();
-    }
-  }, [broadcast, isOnline, isAvailableScreen, startRinging, stopRinging]);
 
   // Ensure global modal state is cleared immediately when navigating to Available screen
   useEffect(() => {
@@ -234,53 +219,6 @@ export default function RootLayout() {
     return () => stopRinging();
   }, [stopRinging]);
 
-  const handleAccept = useCallback(
-    async (orderId: string) => {
-      stopRinging();
-      const acceptedOrder = broadcast?.order;
-      try {
-        await driverApi.acceptBroadcast(orderId);
-        useBroadcastStore.getState().removeBroadcastOffer(orderId);
-        setBroadcast(null);
-        router.push({
-          pathname: "/activeOrderDetails" as any,
-          params: {
-            orderId,
-            orderData: acceptedOrder ? JSON.stringify(acceptedOrder) : undefined,
-          },
-        });
-      } catch {
-        setBroadcast(null);
-      }
-    },
-    [broadcast?.order, stopRinging, setBroadcast]
-  );
-
-  const handleDecline = useCallback(
-    (orderId?: string) => {
-      stopRinging();
-      const id = orderId || broadcast?.order?.id;
-      if (id) {
-        useBroadcastStore.getState().declineBroadcast(id);
-        useBroadcastStore.getState().removeBroadcastOffer(id);
-      }
-      setBroadcast(null);
-    },
-    [broadcast?.order?.id, stopRinging, setBroadcast]
-  );
-
-  const handleExpire = useCallback(
-    (orderId?: string) => {
-      stopRinging();
-      const id = orderId || broadcast?.order?.id;
-      if (id) {
-        useBroadcastStore.getState().removeBroadcastOffer(id);
-      }
-      setBroadcast(null);
-    },
-    [broadcast?.order?.id, stopRinging, setBroadcast]
-  );
-
   return (
     <KeyboardProvider>
       <QueryProvider>
@@ -300,25 +238,17 @@ export default function RootLayout() {
                   <Stack.Screen name="mapNavigation" />
                 </Stack>
 
-                <Modal
-                  visible={showGlobalBroadcastModal}
-                  transparent
-                  animationType="fade"
-                  statusBarTranslucent
-                >
-                  <View style={styles.modalBackdrop}>
-                    {showGlobalBroadcastModal && activeBroadcast && (
-                      <BroadcastOrderCard
-                        data={activeBroadcast}
-                        onAccept={handleAccept}
-                        onDecline={handleDecline}
-                        onExpire={handleExpire}
-                      />
-                    )}
-                  </View>
-                </Modal>
+                {/* Non-blocking floating banner on normal screens (Home, Profile, Done, etc.) */}
+                {!isAvailableScreen && isOnline && (
+                  <BroadcastFloatingBanner
+                  onPressView={stopRinging}
+                  onDismiss={stopRinging}
+                  />
+                )}
+                {/* don't display notification when order broadcast */}
+                {!broadcast && <InAppNotificationBannerView />}
 
-                <InAppNotificationBannerView />
+                {customAnimDone && <GlobalPermissionPrompt />}
 
                 {!customAnimDone && (
                   <HungrillaSplash
@@ -335,12 +265,3 @@ export default function RootLayout() {
     </KeyboardProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.6)",
-    justifyContent: "center",
-    paddingHorizontal: 12,
-  },
-});

@@ -1,5 +1,5 @@
 import Ionicons from "@react-native-vector-icons/ionicons";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   RefreshControl,
@@ -189,12 +189,17 @@ export default function RiderAvailableScreen() {
     }
   }, [allOffers]);
 
-  // Centralized alert sound when active offers are available on screen
+  const prevOffersCountRef = useRef(0);
+
+  // Loop alert sound while broadcast offers are active
   useEffect(() => {
-    if (allOffers.length > 0 && isOnline) {
+    if (allOffers.length > prevOffersCountRef.current && isOnline) {
       soundService.playLoop("alert");
-      Vibration.vibrate([500, 500], true);
-    } else {
+      Vibration.vibrate(400);
+    }
+    prevOffersCountRef.current = allOffers.length;
+
+    if (allOffers.length === 0) {
       soundService.stop("alert");
       Vibration.cancel();
     }

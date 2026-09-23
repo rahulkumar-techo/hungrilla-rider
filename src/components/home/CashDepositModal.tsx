@@ -1,25 +1,19 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
+  LayoutAnimation,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  TouchableWithoutFeedback,
   View,
 } from "react-native";
 import Ionicons from "@react-native-vector-icons/ionicons";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from "react-native-reanimated";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { theme } from "@/themes";
 
@@ -42,31 +36,40 @@ export default function CashDepositModal({
   const [depositAmount, setDepositAmount] = useState(defaultAmount);
   const [depositMethod, setDepositMethod] = useState<"upi" | "cash_drop" | "bank_transfer">("upi");
   const [depositTxnRef, setDepositTxnRef] = useState("");
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
-  const translateY = useSharedValue(600);
-  const backdropOpacity = useSharedValue(0);
+  const txnRefInputRef = useRef<TextInput>(null);
 
-  // Smooth UI-thread keyboard tracking
-  const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setKeyboardHeight(e.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const handleShow = () => {
     setDepositAmount(defaultAmount);
-    translateY.value = withSpring(0, {
-      damping: 22,
-      stiffness: 220,
-      mass: 0.8,
-    });
-    backdropOpacity.value = withTiming(1, { duration: 200 });
+    setDepositTxnRef("");
+    setDepositMethod("upi");
+    setKeyboardHeight(0);
   };
 
   const handleClose = () => {
     Keyboard.dismiss();
-    backdropOpacity.value = withTiming(0, { duration: 160 });
-    translateY.value = withTiming(600, { duration: 180 }, (finished) => {
-      if (finished) {
-        onClose();
-      }
-    });
+    setKeyboardHeight(0);
+    onClose();
   };
 
   const handleSubmit = () => {
@@ -78,136 +81,127 @@ export default function CashDepositModal({
     onSubmit(amt, depositMethod, depositTxnRef.trim() || undefined);
   };
 
-  const animatedBackdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
-
-  const animatedSheetStyle = useAnimatedStyle(() => {
-    // keyboardHeight.value is 0 when closed, negative (e.g. -280) when open
-    return {
-      transform: [
-        {
-          translateY: translateY.value + keyboardHeight.value,
-        },
-      ],
-    };
-  });
-
   const bottomPadding = Math.max(insets.bottom, 16) + 12;
+  const sheetBottomPadding = keyboardHeight > 0 ? 16 : bottomPadding;
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="none"
+      animationType="slide"
       onRequestClose={handleClose}
       onShow={handleShow}
       statusBarTranslucent
     >
-      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-        <View style={styles.modalOverlay}>
-          {/* Animated Dim Backdrop */}
-          <Animated.View style={[styles.backdrop, animatedBackdropStyle]}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
-          </Animated.View>
+      <View
+        style={[
+          styles.modalOverlay,
+          { paddingBottom: keyboardHeight > 0 ? keyboardHeight : 0 },
+        ]}
+      >
+        {/* Dim backdrop pressable to close */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
 
-          {/* Animated Bottom Sheet */}
-          <Animated.View style={[styles.modalSheet, animatedSheetStyle]}>
-            {/* Top Drag Indicator */}
-            <View style={styles.dragHandle} />
+        {/* Modal Bottom Sheet */}
+        <View style={[styles.modalSheet, { paddingBottom: sheetBottomPadding }]}>
+          {/* Top Drag Indicator */}
+          <View style={styles.dragHandle} />
 
-            {/* Header */}
-            <View style={styles.modalHeader}>
-              <View style={styles.modalTitleRow}>
-                <View style={styles.iconCircle}>
-                  <Ionicons name="wallet" size={20} color="#059669" />
-                </View>
-                <Text style={styles.modalTitle}>Deposit COD Cash</Text>
+          {/* Header */}
+          <View style={styles.modalHeader}>
+            <View style={styles.modalTitleRow}>
+              <View style={styles.iconCircle}>
+                <Ionicons name="wallet" size={20} color="#059669" />
               </View>
-              <TouchableOpacity
-                onPress={handleClose}
-                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                style={styles.closeBtn}
-              >
-                <Ionicons name="close" size={18} color="#6B7280" />
-              </TouchableOpacity>
+              <Text style={styles.modalTitle}>Deposit COD Cash</Text>
+            </View>
+            <TouchableOpacity
+              onPress={handleClose}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              style={styles.closeBtn}
+            >
+              <Ionicons name="close" size={18} color="#6B7280" />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            bounces={false}
+            contentContainerStyle={styles.scrollContent}
+          >
+            <Text style={styles.modalSub}>
+              Submit cash handover proof via UPI or Hub Cash Drop to reset your COD limit.
+            </Text>
+
+            <Text style={styles.inputLabel}>Amount (₹)</Text>
+            <TextInput
+              style={styles.modalInput}
+              keyboardType="numeric"
+              placeholder="e.g. 1200"
+              placeholderTextColor="#9CA3AF"
+              value={depositAmount}
+              onChangeText={setDepositAmount}
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => txnRefInputRef.current?.focus()}
+            />
+
+            <Text style={styles.inputLabel}>Payment Method</Text>
+            <View style={styles.optionRow}>
+              {[
+                { id: "upi", label: "UPI Handover" },
+                { id: "cash_drop", label: "Hub Drop" },
+                { id: "bank_transfer", label: "Bank Transfer" },
+              ].map((m) => (
+                <TouchableOpacity
+                  key={m.id}
+                  style={[
+                    styles.optionChip,
+                    depositMethod === m.id && styles.optionChipActive,
+                  ]}
+                  onPress={() => setDepositMethod(m.id as any)}
+                >
+                  <Text
+                    style={[
+                      styles.optionChipText,
+                      depositMethod === m.id && styles.optionChipTextActive,
+                    ]}
+                  >
+                    {m.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </View>
 
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              bounces={false}
-              contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomPadding }]}
+            <Text style={styles.inputLabel}>Transaction / Receipt Reference (Optional)</Text>
+            <TextInput
+              ref={txnRefInputRef}
+              style={styles.modalInput}
+              placeholder="UPI Ref ID or Cash Receipt No."
+              placeholderTextColor="#9CA3AF"
+              value={depositTxnRef}
+              onChangeText={setDepositTxnRef}
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
+            />
+
+            <TouchableOpacity
+              style={[styles.modalActionBtn, { backgroundColor: "#059669" }]}
+              onPress={handleSubmit}
+              disabled={isPending}
+              activeOpacity={0.85}
             >
-              <Text style={styles.modalSub}>
-                Submit cash handover proof via UPI or Hub Cash Drop to reset your COD limit.
-              </Text>
-
-              <Text style={styles.inputLabel}>Amount (₹)</Text>
-              <TextInput
-                style={styles.modalInput}
-                keyboardType="numeric"
-                placeholder="e.g. 1200"
-                placeholderTextColor="#9CA3AF"
-                value={depositAmount}
-                onChangeText={setDepositAmount}
-                returnKeyType="next"
-              />
-
-              <Text style={styles.inputLabel}>Payment Method</Text>
-              <View style={styles.optionRow}>
-                {[
-                  { id: "upi", label: "UPI Handover" },
-                  { id: "cash_drop", label: "Hub Drop" },
-                  { id: "bank_transfer", label: "Bank Transfer" },
-                ].map((m) => (
-                  <TouchableOpacity
-                    key={m.id}
-                    style={[
-                      styles.optionChip,
-                      depositMethod === m.id && styles.optionChipActive,
-                    ]}
-                    onPress={() => setDepositMethod(m.id as any)}
-                  >
-                    <Text
-                      style={[
-                        styles.optionChipText,
-                        depositMethod === m.id && styles.optionChipTextActive,
-                      ]}
-                    >
-                      {m.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={styles.inputLabel}>Transaction / Receipt Reference (Optional)</Text>
-              <TextInput
-                style={styles.modalInput}
-                placeholder="UPI Ref ID or Cash Receipt No."
-                placeholderTextColor="#9CA3AF"
-                value={depositTxnRef}
-                onChangeText={setDepositTxnRef}
-                returnKeyType="done"
-                onSubmitEditing={handleSubmit}
-              />
-
-              <TouchableOpacity
-                style={[styles.modalActionBtn, { backgroundColor: "#059669" }]}
-                onPress={handleSubmit}
-                disabled={isPending}
-                activeOpacity={0.85}
-              >
-                {isPending ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.modalActionBtnText}>Submit Deposit Handover</Text>
-                )}
-              </TouchableOpacity>
-            </ScrollView>
-          </Animated.View>
+              {isPending ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.modalActionBtnText}>Submit Deposit Handover</Text>
+              )}
+            </TouchableOpacity>
+          </ScrollView>
         </View>
-      </TouchableWithoutFeedback>
+      </View>
     </Modal>
   );
 }
@@ -215,15 +209,8 @@ export default function CashDepositModal({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    justifyContent: "flex-end",
-  },
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
     backgroundColor: "rgba(0, 0, 0, 0.55)",
+    justifyContent: "flex-end",
   },
   modalSheet: {
     backgroundColor: "#FFFFFF",

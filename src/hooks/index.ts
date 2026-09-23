@@ -13,4 +13,5 @@ export * from "./usesplashanimation";
 export * from "./useAuthQuery";
 export * from "./usePasswordReset";
 export * from "./useNetworkStatus";
+export * from "./useAppPermissions";
 
