@@ -4,7 +4,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Screen from "@/components/layout/Screen";
-import ScreenPlaceholder from "@/components/layout/ScreenPlaceholder";
+import { SkeletonScreen } from "@/components/common";
 import RiderHeader from "@/components/RiderHeader";
 import { theme } from "@/themes";
 import {
@@ -46,6 +46,7 @@ export default function RiderEarningsScreen() {
   // Financial queries (deferred until transition completes)
   const {
     data: rawEarnings,
+    isLoading: isEarningsLoading,
     refetch: refetchEarnings,
   } = useRiderEarnings({ enabled: isReady });
 
@@ -345,8 +346,8 @@ export default function RiderEarningsScreen() {
     [bottomPadding]
   );
 
-  if (!isReady) {
-    return <ScreenPlaceholder />;
+  if (!isReady || (isEarningsLoading && !earnings)) {
+    return <SkeletonScreen preset="earnings" cardCount={3} />;
   }
 
   return (

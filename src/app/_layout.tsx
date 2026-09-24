@@ -23,10 +23,17 @@ import { useNotificationStore } from "@/services/push-notification/store";
 
 // Services & Hooks
 import { useSocketEvent } from "@/hooks/useSocket";
-import { screenTransition } from "@/lib/screenTransitions";
+import { noneTransition } from "@/lib/screenTransitions";
 import { flushPendingNotification, pushNotificationService } from "@/services/push-notification";
 import soundService from "@/services/sound.service";
 import { theme } from "@/themes";
+import { useScreenProfiler } from "@/hooks/native-performace/usePerformanceMonitor";
+
+// Global navigation monitor tracking screen transition times in development mode
+function NavigationPerformanceMonitor() {
+  useScreenProfiler();
+  return null;
+}
 
 // Keep native splash screen visible while bootstrapping
 void SplashScreen.preventAutoHideAsync();
@@ -269,10 +276,11 @@ export default function RootLayout() {
             <SafeAreaProvider>
               <View style={{ flex: 1, backgroundColor: theme.colors.background.primary }}>
                 <StatusBar style="dark" />
-                <Stack screenOptions={screenTransition}>
-                  <Stack.Screen name="index" />
-                  <Stack.Screen name="(auth)" />
-                  <Stack.Screen name="(tabs)" />
+                <NavigationPerformanceMonitor />
+                <Stack screenOptions={noneTransition}>
+                  <Stack.Screen name="index"  />
+                  <Stack.Screen name="(auth)" options={{ animation: "fade" }} />
+                  <Stack.Screen name="(tabs)" options={{ animation: "fade" }} />
                   <Stack.Screen name="support" />
                   <Stack.Screen name="earnings" />
                   <Stack.Screen name="notifications" />

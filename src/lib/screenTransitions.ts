@@ -23,10 +23,30 @@ export const screenTransition: StackScreenOptions = {
   animationDuration: 180,
   gestureEnabled: true,
   gestureDirection: "horizontal",
- 
 
-   // Performance Boosters
+  // Performance Boosters
   freezeOnBlur: true, // Suspends rendering of hidden screens to save CPU/RAM
+  contentStyle: {
+    backgroundColor: theme.colors.background.primary,
+  },
+};
+
+export const fadeTransition: StackScreenOptions = {
+  headerShown: false,
+  animation: "fade",
+  animationDuration: 150,
+  gestureEnabled: false,
+  freezeOnBlur: true,
+  contentStyle: {
+    backgroundColor: theme.colors.background.primary,
+  },
+};
+
+export const noneTransition: StackScreenOptions = {
+  headerShown: false,
+  animation: "none",
+  gestureEnabled: true,
+  freezeOnBlur: true,
   contentStyle: {
     backgroundColor: theme.colors.background.primary,
   },

@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { Alert, RefreshControl } from "react-native";
-import { FlashList } from "@shopify/flash-list";
+import { Alert, ScrollView } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,13 +8,11 @@ import { useUserStore } from "@/store/user.store";
 import { useLogout } from "@/hooks/useAuthQuery";
 import { useDeleteAccount } from "@/hooks/rider";
 import { useRiderEarnings } from "@/hooks/userRider";
-import { theme } from "@/themes";
 import { RiderEarningsData } from "@/api/rider-api.type";
 import {
   EditProfileModal,
   ProfileAccountSection,
   ProfileAllEarningsBanner,
-  ProfileListItem,
   ProfileRoleCard,
   ProfileSupportSection,
   ProfileTodayEarningsCard,
@@ -30,7 +27,6 @@ const TAB_BAR_HEIGHT = 64;
 export default function RiderProfileScreen() {
   const user = useUserStore((state) => state.user);
   const [editModalVisible, setEditModalVisible] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
 
   const logoutMutation = useLogout();
   const deleteAccountMutation = useDeleteAccount();
@@ -40,17 +36,9 @@ export default function RiderProfileScreen() {
   const {
     data: rawEarnings,
     isLoading: isEarningsLoading,
-    refetch: refetchEarnings,
   } = useRiderEarnings();
 
-  const handleRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await refetchEarnings();
-    } finally {
-      setRefreshing(false);
-    }
-  }, [refetchEarnings]);
+
 
   const handleLogout = useCallback(async () => {
     try {
@@ -102,8 +90,8 @@ export default function RiderProfileScreen() {
       Array.isArray(earnings?.recentEarnings) && earnings.recentEarnings.length > 0
         ? earnings.recentEarnings
         : Array.isArray(earnings?.trips)
-        ? earnings.trips
-        : [];
+          ? earnings.trips
+          : [];
     const now = new Date();
     return rawList
       .filter((trip) => {
@@ -125,146 +113,58 @@ export default function RiderProfileScreen() {
 
   const avatarUrl = user?.profileImage || user?.avatar || user?.avatarUrl;
 
-  // Build virtualized list items
-  const listData = useMemo<ProfileListItem[]>(() => {
-    const items: ProfileListItem[] = [
-      { type: "profile_header", id: "profile_header" },
-      { type: "role_badge", id: "role_badge" },
-      { type: "today_earnings_card", id: "today_earnings_card" },
-      {
-        type: "today_trips_section_header",
-        id: "today_trips_section_header",
-        count: todayTrips.length,
-      },
-    ];
-
-    if (todayTrips.length === 0) {
-      items.push({ type: "today_trips_empty", id: "today_trips_empty" });
-    } else {
-      const len = todayTrips.length;
-      todayTrips.forEach((trip, idx) => {
-        items.push({
-          type: "today_trip_item",
-          id: trip.id || `today-trip-${idx}`,
-          trip,
-          isFirst: idx === 0,
-          isLast: idx === len - 1,
-        });
-      });
-    }
-
-    items.push({
-      type: "view_all_earnings_banner",
-      id: "view_all_earnings_banner",
-    });
-    items.push({ type: "support_section", id: "support_section" });
-    items.push({ type: "account_section", id: "account_section" });
-
-    return items;
-  }, [todayTrips]);
-
-  const renderItem = useCallback(
-    ({ item }: { item: ProfileListItem }) => {
-      switch (item.type) {
-        case "profile_header":
-          return (
-            <UserProfile
-              name={user?.name || "Rider Partner"}
-              username={user?.phone || "Delivery Executive"}
-              avatar={avatarUrl}
-              onEditPress={() => setEditModalVisible(true)}
-            />
-          );
-
-        case "role_badge":
-          return <ProfileRoleCard />;
-
-        case "today_earnings_card":
-          return (
-            <ProfileTodayEarningsCard
-              todayEarnings={todayEarnings}
-              tripsToday={tripsToday}
-              isLoading={isEarningsLoading}
-            />
-          );
-
-        case "today_trips_section_header":
-          return <TodayTripsHeader count={item.count} />;
-
-        case "today_trip_item":
-          return (
-            <ProfileTodayTripRow
-              trip={item.trip}
-              isFirst={item.isFirst}
-              isLast={item.isLast}
-            />
-          );
-
-        case "today_trips_empty":
-          return <ProfileTodayEmptyState />;
-
-        case "view_all_earnings_banner":
-          return <ProfileAllEarningsBanner />;
-
-        case "support_section":
-          return <ProfileSupportSection />;
-
-        case "account_section":
-          return (
-            <ProfileAccountSection
-              onLogout={handleLogout}
-              onDeleteAccount={handleDeleteAccount}
-              isDeleting={deleteAccountMutation.isPending}
-            />
-          );
-
-        default:
-          return null;
-      }
-    },
-    [
-      user,
-      avatarUrl,
-      todayEarnings,
-      tripsToday,
-      isEarningsLoading,
-      handleLogout,
-      handleDeleteAccount,
-      deleteAccountMutation.isPending,
-    ]
-  );
-
-  const getItemType = useCallback((item: ProfileListItem) => item.type, []);
-  const keyExtractor = useCallback((item: ProfileListItem) => item.id, []);
-
-  const contentContainerStyle = useMemo(
-    () => ({
-      paddingBottom: bottomPadding,
-    }),
-    [bottomPadding]
-  );
-
   return (
     <Screen safeArea={["top"]}>
-      <FlashList
-        data={listData}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        getItemType={getItemType}
-        contentContainerStyle={contentContainerStyle}
+      <ScrollView
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            colors={[theme.colors.primary[500]]}
-            tintColor={theme.colors.primary[500]}
-          />
-        }
-      />
+        contentContainerStyle={{ paddingBottom: bottomPadding }}
+        scrollEventThrottle={16}
+        decelerationRate="normal"
+        overScrollMode="never"
+        removeClippedSubviews
+        keyboardShouldPersistTaps="handled"
+      >
+        <UserProfile
+          name={user?.name || "Rider Partner"}
+          username={user?.phone || "Delivery Executive"}
+          avatar={avatarUrl}
+          onEditPress={() => setEditModalVisible(true)}
+        />
 
-      {/* Edit Profile Modal */}
-      {user && (
+        <ProfileRoleCard />
+
+        <ProfileTodayEarningsCard
+          todayEarnings={todayEarnings}
+          tripsToday={tripsToday}
+          isLoading={isEarningsLoading}
+        />
+
+        <TodayTripsHeader count={todayTrips.length} />
+
+        {todayTrips.length === 0 ? (
+          <ProfileTodayEmptyState />
+        ) : (
+          todayTrips.map((trip, idx) => (
+            <ProfileTodayTripRow
+              key={trip.id || `today-trip-${idx}`}
+              trip={trip}
+              isFirst={idx === 0}
+              isLast={idx === todayTrips.length - 1}
+            />
+          ))
+        )}
+
+        <ProfileAllEarningsBanner />
+        <ProfileSupportSection />
+        <ProfileAccountSection
+          onLogout={handleLogout}
+          onDeleteAccount={handleDeleteAccount}
+          isDeleting={deleteAccountMutation.isPending}
+        />
+      </ScrollView>
+
+      {/* Lazy-mount Edit Profile Modal only when opened */}
+      {editModalVisible && user && (
         <EditProfileModal
           visible={editModalVisible}
           onClose={() => setEditModalVisible(false)}

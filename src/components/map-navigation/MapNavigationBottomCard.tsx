@@ -4,6 +4,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import Ionicons from "@react-native-vector-icons/ionicons";
@@ -26,6 +27,10 @@ export const MapNavigationBottomCard = memo(function MapNavigationBottomCard({
   onPickupComplete,
   onBackToOrderDetails,
 }: MapNavigationBottomCardProps) {
+  const { width } = useWindowDimensions();
+  const isSmall = width < 380;
+  const isTiny = width < 340;
+
   return (
     <View
       style={[
@@ -72,7 +77,8 @@ export const MapNavigationBottomCard = memo(function MapNavigationBottomCard({
           <TouchableOpacity
             style={styles.callButton}
             onPress={onCall}
-            activeOpacity={0.8}
+            activeOpacity={0.7}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Ionicons name="call" size={20} color="#FFFFFF" />
           </TouchableOpacity>
@@ -99,22 +105,26 @@ export const MapNavigationBottomCard = memo(function MapNavigationBottomCard({
         <View style={styles.actionButtonsRow}>
           {/* Open External Navigation App */}
           <TouchableOpacity
-            style={styles.externalMapsButton}
+            style={[styles.externalMapsButton, isSmall && { paddingHorizontal: 8 }]}
             onPress={onOpenExternal}
-            activeOpacity={0.8}
+            activeOpacity={0.75}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
           >
-            <Ionicons name="navigate-outline" size={18} color="#059669" />
-            <Text style={styles.externalMapsText}>Google Maps</Text>
+            <Ionicons name="navigate-outline" size={16} color="#059669" />
+            <Text style={[styles.externalMapsText, isSmall && { fontSize: 11 }]} numberOfLines={1}>
+              {isTiny ? "Maps" : isSmall ? "Maps" : "Google Maps"}
+            </Text>
           </TouchableOpacity>
 
           {/* Emergency SOS Button */}
           <TouchableOpacity
-            style={styles.sosButton}
+            style={[styles.sosButton, isSmall && { paddingHorizontal: 8 }]}
             onPress={onEmergencySOS}
-            activeOpacity={0.8}
+            activeOpacity={0.75}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
           >
-            <Ionicons name="alert-circle" size={18} color="#EF4444" />
-            <Text style={styles.sosText}>SOS</Text>
+            <Ionicons name="alert-circle" size={16} color="#EF4444" />
+            <Text style={[styles.sosText, isSmall && { fontSize: 11 }]} numberOfLines={1}>SOS</Text>
           </TouchableOpacity>
 
           {/* Primary Action Button */}
@@ -126,14 +136,17 @@ export const MapNavigationBottomCard = memo(function MapNavigationBottomCard({
               ]}
               onPress={onPickupComplete}
               disabled={isUpdatingStatus}
-              activeOpacity={0.85}
+              activeOpacity={0.8}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             >
               {isUpdatingStatus ? (
                 <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
                 <>
-                  <Text style={styles.primaryActionText}>Food Picked Up</Text>
-                  <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
+                  <Text style={[styles.primaryActionText, isSmall && { fontSize: 12 }]} numberOfLines={1} ellipsizeMode="tail">
+                    {isSmall ? "Picked Up" : "Food Picked Up"}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={15} color="#FFFFFF" />
                 </>
               )}
             </TouchableOpacity>
@@ -141,10 +154,13 @@ export const MapNavigationBottomCard = memo(function MapNavigationBottomCard({
             <TouchableOpacity
               style={[styles.primaryActionButton, styles.orderDetailActionBtn]}
               onPress={onBackToOrderDetails}
-              activeOpacity={0.85}
+              activeOpacity={0.8}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             >
-              <Text style={styles.primaryActionText}>Order Details & OTP</Text>
-              <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
+              <Text style={[styles.primaryActionText, isSmall && { fontSize: 12 }]} numberOfLines={1} ellipsizeMode="tail">
+                {isSmall ? "Details & OTP" : "Order Details & OTP"}
+              </Text>
+              <Ionicons name="chevron-forward" size={15} color="#FFFFFF" />
             </TouchableOpacity>
           )}
         </View>
@@ -253,7 +269,8 @@ const styles = StyleSheet.create({
   actionButtonsRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
+    width: "100%",
   },
   externalMapsButton: {
     flexDirection: "row",
@@ -263,9 +280,11 @@ const styles = StyleSheet.create({
     backgroundColor: "#ECFDF5",
     borderWidth: 1,
     borderColor: "#A7F3D0",
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     height: 44,
     borderRadius: 12,
+    minWidth: 0,
+    flexShrink: 0,
   },
   externalMapsText: {
     fontSize: 12,
@@ -283,6 +302,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     height: 44,
     borderRadius: 12,
+    minWidth: 0,
+    flexShrink: 0,
   },
   sosText: {
     fontSize: 12,
@@ -291,13 +312,15 @@ const styles = StyleSheet.create({
   },
   primaryActionButton: {
     flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
+    gap: 4,
     backgroundColor: theme.colors.primary[500],
     height: 44,
     borderRadius: 12,
+    paddingHorizontal: 8,
   },
   orderDetailActionBtn: {
     backgroundColor: "#2563EB",
@@ -306,5 +329,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: theme.typography.family.bold,
     color: "#FFFFFF",
+    flexShrink: 1,
   },
 });

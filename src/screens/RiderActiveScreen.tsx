@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Screen from "@/components/layout/Screen";
+import { SkeletonScreen } from "@/components/common";
 import { useUserStore } from "@/store/user.store";
 import { theme } from "@/themes";
 import { DeliveredOrder } from "../api/rider-api.type";
@@ -157,6 +158,10 @@ export default function RiderActiveScreen() {
 
   const emptyState = getEmptyStateDetails();
 
+
+  if (isLoading && !refreshing && orders.length === 0) {
+    return <SkeletonScreen preset="active" cardCount={2} />;
+  }
 
   return (
     <Screen safeArea={["top"]}>

@@ -13,8 +13,7 @@ import { theme } from "@/themes";
 import { RiderNotificationItem } from "../../api/rider-api.type";
 import { RiderNotificationCard } from "./RiderNotificationCard";
 import { NotificationFilterType } from "./RiderNotificationFilterPills";
-
-import { NotificationCardSkeleton } from "./RiderNotificationsSkeleton";
+import { Skeleton, SkeletonCard } from "@/components/common";
 
 interface RiderNotificationsListProps {
   notifications: RiderNotificationItem[];
@@ -51,10 +50,19 @@ function RiderNotificationsListComponent({
   if (isLoading && !isRefetching) {
     return (
       <View style={[styles.listContainer, { paddingBottom: bottomInset + 24 }]}>
-        <NotificationCardSkeleton />
-        <NotificationCardSkeleton />
-        <NotificationCardSkeleton />
-        <NotificationCardSkeleton />
+        {Array.from({ length: 4 }).map((_, idx) => (
+          <SkeletonCard key={`notif-skel-${idx}`} style={{ gap: 8 }}>
+            <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
+              <Skeleton width={36} height={36} circle />
+              <View style={{ flex: 1, gap: 4 }}>
+                <Skeleton width="70%" height={14} />
+                <Skeleton width="40%" height={10} />
+              </View>
+            </View>
+            <Skeleton width="95%" height={12} />
+            <Skeleton width="75%" height={12} />
+          </SkeletonCard>
+        ))}
       </View>
     );
   }

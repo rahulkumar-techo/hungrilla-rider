@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Alert,
   Linking,
@@ -17,8 +24,6 @@ import { driverApi } from "@/api/driver.api";
 import { DeliveredOrder, DeliveryOrderStatus } from "@/api/rider-api.type";
 import { useRiderSocket } from "@/hooks/useRiderSocket";
 import { useTrackingRoute } from "@/hooks/rider";
-import { useTransitionLock } from "@/hooks/native-performace/useTransitionLock";
-import ScreenPlaceholder from "@/components/layout/ScreenPlaceholder";
 import soundService from "@/services/sound.service";
 import {
   calculateBearing,
@@ -29,10 +34,15 @@ import {
   openExternalNavigation,
 } from "@/utils/map.utils";
 import {
+  MapLoadingPlaceholder,
   MapNavigationBottomCard,
   MapNavigationHud,
-  MapNavigationMapView,
 } from "@/components/map-navigation";
+
+// Lazy-load heavy native MapView module after interaction/paint
+const LazyMapNavigationMapView = React.lazy(
+  () => import("@/components/map-navigation/MapNavigationMapView")
+);
 
 const DEFAULT_COORDS: LatLng = {
   latitude: 23.3441,
@@ -40,10 +50,25 @@ const DEFAULT_COORDS: LatLng = {
 };
 
 export default function MapNavigationScreen() {
-  const isTransitionReady = useTransitionLock({ animationDuration: 200 });
+  const [isMapReady, setIsMapReady] = useState(false);
   const insets = useSafeAreaInsets();
   const mapRef = useRef<any>(null);
   const queryClient = useQueryClient();
+
+  // Defer heavy native map initialization until after initial paint frame
+  useEffect(() => {
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const frameId = requestAnimationFrame(() => {
+      timerId = setTimeout(() => {
+        setIsMapReady(true);
+      }, 50);
+    });
+
+    return () => {
+      cancelAnimationFrame(frameId);
+      if (timerId) clearTimeout(timerId);
+    };
+  }, []);
 
   const params = useLocalSearchParams<{
     orderId?: string;
@@ -71,7 +96,7 @@ export default function MapNavigationScreen() {
   const { data: orderResponse } = useQuery({
     queryKey: ["activeOrderDetails", orderId],
     queryFn: () => driverApi.getOrderDetails(orderId),
-    enabled: !!orderId && !parsedOrder && isTransitionReady,
+    enabled: !!orderId && !parsedOrder,
     staleTime: 5000,
   });
 
@@ -94,7 +119,12 @@ export default function MapNavigationScreen() {
   const isFollowingRiderRef = useRef(isFollowingRider);
   const orderIdRef = useRef(orderId);
   const emitLocationRef = useRef(emitLocation);
+  const riderLocationRef = useRef(riderLocation);
   const lastApiLocationSentTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    riderLocationRef.current = riderLocation;
+  }, [riderLocation]);
 
   useEffect(() => {
     isFollowingRiderRef.current = isFollowingRider;
@@ -143,7 +173,7 @@ export default function MapNavigationScreen() {
     : order?.deliveryAddress || "Customer Delivery Address";
 
   // Server-calculated live route directions and ETA
-  const { data: routeResponse } = useTrackingRoute(order?.id, !!order?.id && isTransitionReady);
+  const { data: routeResponse } = useTrackingRoute(order?.id, !!order?.id);
 
   const remainingDistanceKm = useMemo(() => {
     if (routeResponse?.route?.distanceMeters) {
@@ -192,35 +222,43 @@ export default function MapNavigationScreen() {
     },
   });
 
-  // Watch GPS location once screen transition is complete
+  // Watch GPS location in background (deferred after transition to prevent bridge congestion)
   useEffect(() => {
-    if (!isTransitionReady) return;
-
     let isMounted = true;
     let locationSubscription: Location.LocationSubscription | null = null;
 
     const startLocationWatch = async () => {
       try {
+        // 1. Fast zero-delay cached position
+        const lastKnown = await Location.getLastKnownPositionAsync().catch(() => null);
+        if (lastKnown && isMounted) {
+          const fastCoords: LatLng = {
+            latitude: lastKnown.coords.latitude,
+            longitude: lastKnown.coords.longitude,
+          };
+          setRiderLocation(fastCoords);
+
+          const initialOrderId = orderIdRef.current;
+          if (initialOrderId) {
+            emitLocationRef.current?.(initialOrderId, fastCoords.latitude, fastCoords.longitude);
+            updateLocationMutationRef.current.mutate({
+              orderId: initialOrderId,
+              lat: fastCoords.latitude,
+              lng: fastCoords.longitude,
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        }
+
+        // 2. Continuous real-time GPS stream
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== "granted" || !isMounted) return;
 
-        const currentPos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
-        });
-
-        if (!isMounted) return;
-
-        const initialCoords: LatLng = {
-          latitude: currentPos.coords.latitude,
-          longitude: currentPos.coords.longitude,
-        };
-        setRiderLocation(initialCoords);
-
-        let prevCoords = initialCoords;
+        let prevCoords = riderLocationRef.current;
 
         locationSubscription = await Location.watchPositionAsync(
           {
-            accuracy: Location.Accuracy.BestForNavigation,
+            accuracy: Location.Accuracy.Balanced,
             distanceInterval: 4,
             timeInterval: 2500,
           },
@@ -293,11 +331,11 @@ export default function MapNavigationScreen() {
         locationSubscription.remove();
       }
     };
-  }, [isTransitionReady]);
+  }, []);
 
   const handleRecenter = useCallback(() => {
     setIsFollowingRider(true);
-    soundService.playClick();
+    // soundService.playClick();
     Vibration.vibrate(50);
 
     if (mapRef.current) {
@@ -315,7 +353,7 @@ export default function MapNavigationScreen() {
 
   const handleFitRouteOverview = useCallback(() => {
     setIsFollowingRider(false);
-    soundService.playClick();
+    // soundService.playClick();
 
     if (mapRef.current) {
       mapRef.current.fitToCoordinates([riderLocation, destinationCoords], {
@@ -332,7 +370,7 @@ export default function MapNavigationScreen() {
 
   const handleOpenExternal = useCallback(() => {
     try {
-      soundService.playClick();
+      // soundService.playClick();
       openExternalNavigation(
         destinationCoords.latitude,
         destinationCoords.longitude,
@@ -346,7 +384,7 @@ export default function MapNavigationScreen() {
 
   const handleCall = useCallback(async () => {
     try {
-      soundService.playClick();
+      // soundService.playClick();
       if (customerPhone) {
         const url = `tel:${customerPhone}`;
         const canOpen = await Linking.canOpenURL(url).catch(() => false);
@@ -405,7 +443,7 @@ export default function MapNavigationScreen() {
 
   const handleBackToOrderDetails = useCallback(() => {
     try {
-      soundService.playClick();
+      // soundService.playClick();
       if (orderId) {
         router.replace({
           pathname: "/activeOrderDetails" as any,
@@ -419,23 +457,25 @@ export default function MapNavigationScreen() {
     }
   }, [orderId]);
 
-  if (!isTransitionReady) {
-    return <ScreenPlaceholder />;
-  }
-
   return (
     <View style={styles.container}>
-      {/* 1. Full Screen Interactive Map */}
-      <MapNavigationMapView
-        mapRef={mapRef}
-        riderLocation={riderLocation}
-        destinationCoords={destinationCoords}
-        routePoints={routePoints}
-        heading={heading}
-        isPickupPhase={isPickupPhase}
-        destinationName={destinationName}
-        destinationAddress={destinationAddress}
-      />
+      {/* 1. Full Screen Interactive Map (Lazy Loaded) */}
+      <Suspense fallback={<MapLoadingPlaceholder />}>
+        {isMapReady ? (
+          <LazyMapNavigationMapView
+            mapRef={mapRef}
+            riderLocation={riderLocation}
+            destinationCoords={destinationCoords}
+            routePoints={routePoints}
+            heading={heading}
+            isPickupPhase={isPickupPhase}
+            destinationName={destinationName}
+            destinationAddress={destinationAddress}
+          />
+        ) : (
+          <MapLoadingPlaceholder />
+        )}
+      </Suspense>
 
       {/* 2. Top Navigation Instruction HUD */}
       <MapNavigationHud

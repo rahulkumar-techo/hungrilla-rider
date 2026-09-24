@@ -12,7 +12,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Screen from "@/components/layout/Screen";
-import ScreenPlaceholder from "@/components/layout/ScreenPlaceholder";
+import { SkeletonScreen } from "@/components/common";
 import RiderHeader from "@/components/RiderHeader";
 import GoalProgressCard from "@/components/GoalProgressCard";
 import GoalTiersModal from "@/components/GoalTiersModal";
@@ -157,7 +157,9 @@ export default function RiderHomeScreen() {
     );
   };
 
-  if (!isReady) return <ScreenPlaceholder />;
+  if (!isReady || (isLoading && !earnedData)) {
+    return <SkeletonScreen preset="home" />;
+  }
 
   return (
     <Screen safeArea={["top"]}>

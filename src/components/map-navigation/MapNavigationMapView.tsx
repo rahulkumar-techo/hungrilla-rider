@@ -91,6 +91,8 @@ export const MapNavigationMapView = memo(function MapNavigationMapView({
   );
 });
 
+export default MapNavigationMapView;
+
 const styles = StyleSheet.create({
   destinationPinContainer: {
     alignItems: "center",

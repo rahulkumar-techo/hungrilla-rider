@@ -149,14 +149,25 @@ export const useUpdateOrderPaymentStatus = () => {
 export const useTrackingRoute = (orderId?: string, enabled = true) => {
   return useQuery({
     queryKey: ["trackingRoute", orderId],
-    queryFn: () => {
+    queryFn: async () => {
       if (!orderId) throw new Error("orderId required for tracking route");
-      return driverApi.getTrackingRoute(orderId);
+      try {
+        return await driverApi.getTrackingRoute(orderId);
+      } catch (err: any) {
+        // Backend returns 400 if customer or partner location is not yet registered on server
+        if (err?.response?.status === 400) {
+          return null;
+        }
+        throw err;
+      }
     },
     enabled: Boolean(orderId) && enabled,
     staleTime: 15 * 1000,
     refetchInterval: 30 * 1000,
-    retry: 1,
+    retry: (failureCount, error: any) => {
+      if (error?.response?.status === 400) return false;
+      return failureCount < 1;
+    },
   });
 };
 

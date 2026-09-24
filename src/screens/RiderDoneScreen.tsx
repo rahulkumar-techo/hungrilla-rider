@@ -4,7 +4,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Screen from "@/components/layout/Screen";
-import ScreenPlaceholder from "@/components/layout/ScreenPlaceholder";
+import { SkeletonScreen } from "@/components/common";
 import { theme } from "@/themes";
 import { useUserStore } from "@/store/user.store";
 import RiderHeader from "../components/RiderHeader";
@@ -240,8 +240,8 @@ export default function RiderDoneScreen() {
     [bottomPadding]
   );
 
-  if (!isTransitionComplete) {
-    return <ScreenPlaceholder />;
+  if (!isTransitionComplete || (isOrdersLoading && !deliveredData)) {
+    return <SkeletonScreen preset="done" cardCount={3} />;
   }
 
   return (

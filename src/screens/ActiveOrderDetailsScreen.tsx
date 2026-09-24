@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   BackHandler,
   Platform,
   StyleSheet,
@@ -16,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 
 import Screen from "@/components/layout/Screen";
-import ScreenPlaceholder from "@/components/layout/ScreenPlaceholder";
+import { SkeletonScreen } from "@/components/common";
 import { useTransitionLock } from "@/hooks/native-performace/useTransitionLock";
 import { theme } from "@/themes";
 import soundService from "@/services/sound.service";
@@ -164,24 +163,9 @@ export default function ActiveOrderDetailsScreen() {
     return () => sub.remove();
   }, [handleBack]);
 
-  // ⚡ 6. Transition Lock Guard: Show instant placeholder during slide animation
-  if (!isTransitionComplete) {
-    return <ScreenPlaceholder />;
-  }
-
-  // ---------------------------------------------------------------------------
-  // 7. Loading & Error Placeholder States
-  // ---------------------------------------------------------------------------
-  if (!effectiveOrder && isQueryLoading) {
-    return (
-      <Screen safeArea={["top"]}>
-        <OrderDetailsHeader onBack={handleBack} />
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={theme.colors.primary[500]} />
-          <Text style={styles.loadingText}>Loading order details...</Text>
-        </View>
-      </Screen>
-    );
+  // ⚡ 6. Transition & Loading: Show instant skeleton during slide and query load
+  if (!isTransitionComplete || (!effectiveOrder && isQueryLoading)) {
+    return <SkeletonScreen preset="active-details" />;
   }
 
   if (!effectiveOrder) {
